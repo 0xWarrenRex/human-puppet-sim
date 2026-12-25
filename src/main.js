@@ -1,0 +1,766 @@
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
+import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
+import { FBXLoader } from 'three/examples/jsm/loaders/FBXLoader.js';
+import { OBJLoader } from 'three/examples/jsm/loaders/OBJLoader.js';
+import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+import GUI from 'lil-gui';
+import { StockingSystem, StockingInteraction, STOCKING_PRESETS, STOCKING_TYPES } from './stocking/index.js';
+import { stockingVertex } from './stocking/shaders.js';
+
+const qs = new URLSearchParams(location.search);
+const DEFAULT_MODEL_URL = qs.get('model') || './models/character.glb';
+const TARGET_HEIGHT = 1.65;
+
+// ------------------------------------------------------------------ loaders (offline Draco + Meshopt + FBX + OBJ)
+const dracoLoader = new DRACOLoader();
+dracoLoader.setDecoderPath('./draco/');
+
+const gltfLoader = new GLTFLoader();
+gltfLoader.setDRACOLoader(dracoLoader);
+gltfLoader.setMeshoptDecoder(MeshoptDecoder);
+
+const fbxLoader = new FBXLoader();
+const objLoader = new OBJLoader();
+
+// ------------------------------------------------------------------ renderer / scene
+const renderer = new THREE.WebGLRenderer({
+  antialias: true,
+  alpha: true,
+  powerPreference: 'high-performance',
+  preserveDrawingBuffer: qs.has('test'),
+});
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setSize(innerWidth, innerHeight);
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.08;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+document.getElementById('app').appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+const pmrem = new THREE.PMREMGenerator(renderer);
+scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+scene.environmentIntensity = 0.42;
+
+const camera = new THREE.PerspectiveCamera(28, innerWidth / innerHeight, 0.02, 50);
+camera.position.set(0.06, 0.64, 1.55);
+
+// Studio 3-point + hemisphere rig
+const hemi = new THREE.HemisphereLight(0xa8becf, 0x302925, 0.72);
+scene.add(hemi);
+
+const key = new THREE.DirectionalLight(0xfff4ea, 2.35);
+key.position.set(1.15, 2.3, 2.1);
+key.castShadow = true;
+key.shadow.mapSize.set(2048, 2048);
+key.shadow.camera.left = key.shadow.camera.bottom = -1.2;
+key.shadow.camera.right = key.shadow.camera.top = 1.2;
+key.shadow.bias = -0.0004;
+key.shadow.normalBias = 0.018;
+scene.add(key, key.target);
+
+const fill = new THREE.DirectionalLight(0xc2d5e8, 0.72);
+fill.position.set(-1.3, 1.1, 1.4);
+scene.add(fill, fill.target);
+
+const rim = new THREE.DirectionalLight(0x4be0ff, 2.1);
+rim.position.set(-1.35, 1.15, -1.65);
+scene.add(rim, rim.target);
+
+const groundMat = new THREE.MeshStandardMaterial({ color: 0x3b4852, roughness: 0.85, metalness: 0.04 });
+const ground = new THREE.Mesh(new THREE.CircleGeometry(3.2, 64), groundMat);
+ground.rotation.x = -Math.PI / 2;
+ground.receiveShadow = true;
+scene.add(ground);
+
+const STUDIOS = {
+  slate: {
+    bodyClass: 'studio-slate',
+    keyColor: 0xfff4ea, keyInt: 2.35,
+    fillColor: 0xc2d5e8, fillInt: 0.75,
+    rimColor: 0x4be0ff, rimInt: 2.1,
+    hemiSky: 0xa8becf, hemiGround: 0x302925, hemiInt: 0.72,
+    envInt: 0.42, exposure: 1.08, ground: 0x4c5862,
+  },
+  dark: {
+    bodyClass: 'studio-dark',
+    keyColor: 0xfff7f0, keyInt: 2.55,
+    fillColor: 0xd8dce4, fillInt: 0.55,
+    rimColor: 0xdceeff, rimInt: 1.75,
+    hemiSky: 0x6c727a, hemiGround: 0x161414, hemiInt: 0.48,
+    envInt: 0.30, exposure: 1.04, ground: 0x262224,
+  },
+};
+let currentStudio = 'slate';
+
+function applyStudio(name) {
+  const s = STUDIOS[name];
+  if (!s) return;
+  currentStudio = name;
+  document.body.className = s.bodyClass;
+  key.color.setHex(s.keyColor); key.intensity = s.keyInt;
+  fill.color.setHex(s.fillColor); fill.intensity = s.fillInt;
+  rim.color.setHex(s.rimColor); rim.intensity = s.rimInt;
+  hemi.color.setHex(s.hemiSky); hemi.groundColor.setHex(s.hemiGround); hemi.intensity = s.hemiInt;
+  scene.environmentIntensity = s.envInt;
+  renderer.toneMappingExposure = s.exposure;
+  groundMat.color.setHex(s.ground);
+}
+
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.target.set(0.0, 0.58, 0);
+controls.enableDamping = true;
+controls.minDistance = 0.22;
+controls.maxDistance = 5.5;
+controls.update();
+
+const VIEWS = [
+  { pos: [0.06, 0.64, 1.55], target: [0.0, 0.56, 0.0] },
+  { pos: [0.22, 0.68, 0.78], target: [0.04, 0.64, 0.0] },
+  { pos: [0.16, 0.24, 0.78], target: [0.02, 0.16, 0.0] },
+  { pos: [0.0, 0.88, 2.95], target: [0.0, 0.78, 0.0] },
+];
+let viewAnim = null;
+function setView(i, instant = false) {
+  const v = VIEWS[i] || VIEWS[0];
+  document.querySelectorAll('#views button').forEach((b) => b.classList.toggle('active', +b.dataset.view === i));
+  const to = { pos: new THREE.Vector3(...v.pos), target: new THREE.Vector3(...v.target) };
+  if (instant) {
+    camera.position.copy(to.pos);
+    controls.target.copy(to.target);
+    controls.update();
+    return;
+  }
+  viewAnim = { from: { pos: camera.position.clone(), target: controls.target.clone() }, to, t: 0 };
+}
+
+// ------------------------------------------------------------------ UI feedback helpers
+const loadingEl = document.getElementById('loading');
+const toastEl = document.getElementById('toast');
+let toastTimer = null;
+
+function setLoading(msg) {
+  if (msg) {
+    loadingEl.textContent = msg;
+    loadingEl.classList.remove('hidden');
+  } else {
+    loadingEl.classList.add('hidden');
+  }
+}
+
+function showToast(msg, ms = 3600) {
+  toastEl.textContent = msg;
+  toastEl.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => toastEl.classList.remove('show'), ms);
+}
+
+// ------------------------------------------------------------------ model & stocking lifecycle
+let currentRoot = null;
+let currentModelName = '默认模型';
+let currentBlobUrl = null;
+let allMeshes = [];
+let selectedMeshIdx = 0;
+let stockings = null;
+let interaction = null;
+let wireMesh = null;
+let gui = null;
+
+// Persisted user preferences carried across newly uploaded models
+const initPreset = qs.get('preset') || 'black';
+const appState = {
+  preset: initPreset,
+  type: qs.get('type') || 'thighHigh',
+  length: qs.has('length') ? +qs.get('length') : 0.85,
+  subdivision: qs.has('sub') ? +qs.get('sub') : 'auto',
+  mode: 'pull',
+  studio: qs.get('studio') || STOCKING_PRESETS[initPreset]?.studio || 'slate',
+  showStocking: true,
+  showOthers: true,
+  showWire: qs.has('wire'),
+  bandWidth: 0.068,
+  bandOpacity: 0.92,
+  weltIndent: 0.0014,
+  offset: 0.0008,
+  customParams: {},
+  interactionParams: {},
+};
+
+/** Score candidate meshes in any uploaded character to automatically pick the body/legs mesh. */
+function pickBestBodyMesh(meshes, rootBox) {
+  const rootH = Math.max(rootBox.max.y - rootBox.min.y, 1e-4);
+  const NEG_RE = /(hair|头发|eye|眼|lash|brow|眉|睫|teeth|牙|tongue|舌|mouth|lip|skirt|裙|dress|shirt|top|coat|jacket|bikini|bra|panty|underwear|shoe|boot|heel|sandal|hat|cap|glass|acc|weapon|tripo_node)/i;
+  const POS_RE = /(body|人体|素体|skin|皮肤|leg|腿|thigh|base|avatar|nude|girl|woman|female|char)/i;
+
+  let bestIdx = 0, bestScore = -1e9;
+  const box = new THREE.Box3();
+  meshes.forEach((m, i) => {
+    const pos = m.geometry?.attributes?.position;
+    if (!pos || pos.count < 30) return;
+    box.setFromObject(m);
+    const minFrac = (box.min.y - rootBox.min.y) / rootH;
+    const maxFrac = (box.max.y - rootBox.min.y) / rootH;
+    const span = maxFrac - minFrac;
+    let score = 0;
+
+    // Must cover lower-body leg region
+    if (minFrac < 0.25 && maxFrac > 0.42) score += 50;
+    else if (minFrac < 0.35 && maxFrac > 0.35) score += 20;
+    else score -= 45;
+
+    score += span * 30;
+    if (m.isSkinnedMesh) score += 18;
+    if (POS_RE.test(m.name)) score += 35;
+    if (NEG_RE.test(m.name)) score -= 55;
+    // Slight preference for substantial vertex count (body > small accessory)
+    score += Math.min(20, Math.log10(Math.max(10, pos.count)) * 5);
+
+    if (score > bestScore) { bestScore = score; bestIdx = i; }
+  });
+  return bestIdx;
+}
+
+function disposeStockingsOnly() {
+  if (wireMesh) {
+    wireMesh.parent?.remove(wireMesh);
+    wireMesh.material?.dispose?.();
+    wireMesh = null;
+  }
+  if (interaction) {
+    Object.assign(appState.interactionParams, interaction.params);
+    appState.mode = interaction.mode;
+    interaction.dispose();
+    interaction = null;
+  }
+  if (stockings) {
+    stockings.dispose();
+    stockings = null;
+  }
+}
+
+function disposeCurrentModel() {
+  disposeStockingsOnly();
+  if (currentRoot) {
+    scene.remove(currentRoot);
+    currentRoot.traverse((o) => {
+      if (o.isMesh) {
+        o.geometry?.dispose?.();
+        const mats = Array.isArray(o.material) ? o.material : [o.material];
+        mats.forEach((m) => m?.dispose?.());
+      }
+    });
+    currentRoot = null;
+  }
+  allMeshes = [];
+  if (currentBlobUrl) {
+    URL.revokeObjectURL(currentBlobUrl);
+    currentBlobUrl = null;
+  }
+}
+
+function attachStockingToMesh(meshIdx, preserveCustom = true) {
+  disposeStockingsOnly();
+  selectedMeshIdx = Math.max(0, Math.min(allMeshes.length - 1, meshIdx));
+  const body = allMeshes[selectedMeshIdx];
+  if (!body) return;
+
+  // Toggle visibility of non-target meshes (clothes/shoes/accessories)
+  allMeshes.forEach((m, i) => {
+    if (i === selectedMeshIdx) {
+      m.visible = true;
+    } else if (!appState.showOthers && !/(hair|头发|eye|眼|brow|眉|lash|睫|head|头|face|脸)/i.test(m.name)) {
+      m.visible = false;
+    } else {
+      m.visible = true;
+    }
+  });
+
+  stockings = new StockingSystem(body, {
+    preset: appState.preset,
+    type: appState.type,
+    length: appState.length,
+    subdivision: appState.subdivision,
+    renderer,
+  });
+
+  // Restore any user-tweaked material sliders
+  stockings.setParams({
+    bandWidth: appState.bandWidth,
+    bandOpacity: appState.bandOpacity,
+    weltIndent: appState.weltIndent,
+    offset: appState.offset,
+    ...(preserveCustom ? appState.customParams : {}),
+  });
+  stockings.setVisible(appState.showStocking);
+
+  interaction = new StockingInteraction(stockings, { camera, domElement: renderer.domElement, controls });
+  interaction.mode = appState.mode;
+  Object.assign(interaction.params, appState.interactionParams);
+
+  // Live-deforming wireframe overlay
+  const wireMat = new THREE.ShaderMaterial({
+    uniforms: stockings.uniforms,
+    vertexShader: stockingVertex,
+    fragmentShader: `
+      uniform float uCutY;
+      varying vec3 vBind;
+      void main() {
+        if (vBind.y > uCutY) discard;
+        gl_FragColor = vec4(0.05, 0.06, 0.08, 0.28);
+      }
+    `,
+    wireframe: true,
+    transparent: true,
+    depthWrite: false,
+  });
+  wireMesh = stockings._makeSiblingMesh(stockings.mesh.geometry, wireMat, 'StockingWire', 4);
+  wireMesh.visible = appState.showWire;
+
+  updateStats();
+  buildGUI();
+  syncModeButtons();
+  window.__demo = { stockings, interaction, camera, controls, setView, applyStudio, scene, THREE, loadModelFile, attachStockingToMesh };
+}
+
+function mountSceneRoot(root, displayName, isCustom) {
+  // Normalize scale to TARGET_HEIGHT (1.65m), centered horizontally on X/Z, standing on y=0
+  root.updateMatrixWorld(true);
+  const box = new THREE.Box3().setFromObject(root);
+  const size = box.getSize(new THREE.Vector3());
+  const height = Math.max(size.y, 1e-4);
+  const scale = TARGET_HEIGHT / height;
+  root.scale.multiplyScalar(scale);
+  root.updateMatrixWorld(true);
+
+  const box2 = new THREE.Box3().setFromObject(root);
+  const center = box2.getCenter(new THREE.Vector3());
+  root.position.x -= center.x;
+  root.position.z -= center.z;
+  root.position.y -= box2.min.y;
+  scene.add(root);
+  root.updateMatrixWorld(true);
+
+  const meshes = [];
+  root.traverse((o) => {
+    if (o.isMesh) {
+      o.castShadow = true;
+      o.receiveShadow = true;
+      o.frustumCulled = false;
+      // Ensure static OBJ/FBX meshes without materials still get warm readable skin-neutral PBR material
+      if (!o.material) {
+        o.material = new THREE.MeshStandardMaterial({ color: 0xe6c2b0, roughness: 0.55, metalness: 0.0 });
+      }
+      if (!o.name) o.name = `Mesh_${meshes.length}`;
+      meshes.push(o);
+    }
+  });
+
+  if (!meshes.length) {
+    scene.remove(root);
+    throw new Error('模型中未找到任何网格 (Mesh)');
+  }
+
+  // Bake non-identity local rotation into static meshes whose local Y is not vertical UP (e.g. Z-up OBJ/GLB)
+  for (const m of meshes) {
+    if (!m.isSkinnedMesh && !m.geometry.attributes.skinIndex) {
+      m.geometry.computeBoundingBox();
+      const lb = m.geometry.boundingBox;
+      const ls = lb.getSize(new THREE.Vector3());
+      const wb = new THREE.Box3().setFromObject(m);
+      const ws = wb.getSize(new THREE.Vector3());
+      if (ws.y > ws.z * 1.25 && ls.z > ls.y * 1.25) {
+        // Local Z was UP; bake rotation so local Y becomes UP cleanly
+        const q = new THREE.Quaternion();
+        m.getWorldQuaternion(q);
+        const rotMat = new THREE.Matrix4().makeRotationFromQuaternion(q);
+        m.geometry = m.geometry.clone();
+        m.geometry.applyMatrix4(rotMat);
+        m.quaternion.identity();
+        m.updateMatrixWorld(true);
+      }
+    }
+  }
+
+  currentRoot = root;
+  currentModelName = displayName;
+  allMeshes = meshes;
+
+  const finalBox = new THREE.Box3().setFromObject(root);
+  const bestIdx = pickBestBodyMesh(meshes, finalBox);
+  document.getElementById('btnResetModel').style.display = isCustom ? '' : 'none';
+
+  // Auto-select safe subdivision on custom uploads unless explicitly overridden via query string
+  if (isCustom) appState.subdivision = 'auto';
+  attachStockingToMesh(bestIdx, true);
+
+  applyStudio(appState.studio);
+  setLoading(null);
+
+  const s = stockings.getStats();
+  if (isCustom) {
+    const modeLabel = s.detectionMode === 'skeleton' ? '骨骼自动识别' : '几何腿型自动识别';
+    showToast(`已载入「${displayName}」→ 目标网格：${allMeshes[bestIdx].name}（${modeLabel}，${s.stockingTris.toLocaleString()} 面）`, 4500);
+  }
+}
+
+async function loadModelFromUrl(url, displayName = '默认模型', isCustom = false, extHint = 'glb') {
+  setLoading(`正在加载「${displayName}」并计算高面数细分…`);
+  try {
+    const ext = extHint.toLowerCase();
+    let root = null;
+    if (ext === 'fbx') {
+      root = await fbxLoader.loadAsync(url);
+    } else if (ext === 'obj') {
+      root = await objLoader.loadAsync(url);
+    } else {
+      const gltf = await gltfLoader.loadAsync(url);
+      root = gltf.scene || gltf.scenes?.[0];
+    }
+    if (!root) throw new Error('未能解析出有效的 3D 场景');
+
+    disposeCurrentModel();
+    mountSceneRoot(root, displayName, isCustom);
+    return true;
+  } catch (err) {
+    console.error('Model load failed:', err);
+    setLoading(null);
+    showToast(`模型加载失败：${err.message || err}`, 5000);
+    return false;
+  }
+}
+
+async function loadModelFile(file) {
+  if (!file) return;
+  const ext = (file.name.split('.').pop() || '').toLowerCase();
+  if (!['glb', 'gltf', 'vrm', 'fbx', 'obj'].includes(ext)) {
+    showToast('暂不支持该格式，请上传 .glb / .gltf / .vrm / .fbx / .obj 文件', 4000);
+    return;
+  }
+  const url = URL.createObjectURL(file);
+  const ok = await loadModelFromUrl(url, file.name, true, ext);
+  if (ok) {
+    currentBlobUrl = url;
+    setView(0, false);
+  } else {
+    URL.revokeObjectURL(url);
+  }
+}
+
+function flipModel180() {
+  if (!currentRoot) return;
+  currentRoot.rotation.y += Math.PI;
+  currentRoot.updateMatrixWorld(true);
+  showToast('已将人物模型旋转 180°', 1800);
+}
+
+function updateStats() {
+  if (!stockings) return;
+  const s = stockings.getStats();
+  const el = document.getElementById('stats');
+  const tag = s.detectionMode === 'skeleton' ? '骨骼匹配' : '几何识别';
+  if (el) {
+    el.textContent = `丝袜面数: ${s.stockingTris.toLocaleString()} tris (${s.subdivision}× 细分 · ${tag}) · 布料质点: ${s.clothParticles.toLocaleString()}`;
+  }
+}
+
+// ------------------------------------------------------------------ GUI
+function syncModeButtons() {
+  if (!interaction) return;
+  document.querySelectorAll('#modes button').forEach((b) => b.classList.toggle('active', b.dataset.mode === interaction.mode));
+}
+
+function buildGUI() {
+  if (gui) gui.destroy();
+  gui = new GUI({ title: '丝袜质感模拟 · Inspector' });
+
+  const st = {
+    targetMesh: selectedMeshIdx,
+    preset: stockings.presetName,
+    type: stockings.type,
+    length: stockings.length,
+    subdivision: stockings.subdivision,
+    studio: currentStudio,
+    bandWidth: appState.bandWidth,
+    bandOpacity: appState.bandOpacity,
+    weltIndent: appState.weltIndent,
+    offset: appState.offset,
+    showStocking: appState.showStocking,
+    showOthers: appState.showOthers,
+    showWire: appState.showWire,
+    ...stockings.params,
+  };
+  const set = (k) => (v) => {
+    appState.customParams[k] = v;
+    if (k in appState) appState[k] = v;
+    stockings.setParams({ [k]: v });
+  };
+
+  // 0. Model & Target Mesh
+  const gm = gui.addFolder('模型与穿袜目标');
+  gm.add({ upload: () => document.getElementById('fileInput').click() }, 'upload').name('⬆ 上传人物模型 (GLB/VRM/FBX/OBJ)');
+  gm.add({ flip: flipModel180 }, 'flip').name('↻ 人物转身 180°');
+  if (allMeshes.length > 1) {
+    const meshOpts = {};
+    allMeshes.forEach((m, i) => {
+      const tris = Math.round((m.geometry.index ? m.geometry.index.count : m.geometry.attributes.position.count) / 3);
+      meshOpts[`${m.name} (${tris.toLocaleString()}面)`] = i;
+    });
+    gm.add(st, 'targetMesh', meshOpts).name('穿袜目标网格').onChange((idx) => attachStockingToMesh(idx, true));
+  }
+  gm.add(st, 'showOthers').name('显示衣物/鞋等其他部件').onChange((v) => {
+    appState.showOthers = v;
+    allMeshes.forEach((m, i) => {
+      if (i !== selectedMeshIdx && !/(hair|头发|eye|眼|brow|眉|lash|睫|head|头|face|脸)/i.test(m.name)) {
+        m.visible = v;
+      }
+    });
+  });
+  gm.add({ reset: () => loadModelFromUrl(DEFAULT_MODEL_URL, '默认模型', false, 'glb') }, 'reset').name('恢复内置默认模型');
+
+  // 1. Type, Preset & Adjustable Length
+  const g0 = gui.addFolder('款式 / 长度 / 细分');
+  g0.add(st, 'preset', Object.fromEntries(Object.entries(STOCKING_PRESETS).map(([k, v]) => [v.label, k])))
+    .name('丝袜预设')
+    .onChange((v) => {
+      appState.preset = v;
+      appState.customParams = {};
+      stockings.applyPreset(v);
+      Object.assign(st, stockings.params);
+      const sp = STOCKING_PRESETS[v]?.studio;
+      if (sp) { st.studio = sp; appState.studio = sp; applyStudio(sp); }
+      gui.controllersRecursive().forEach((c) => c.updateDisplay());
+    });
+  g0.add(st, 'type', Object.fromEntries(Object.entries(STOCKING_TYPES).map(([k, v]) => [v.label, k])))
+    .name('款式')
+    .onChange((v) => {
+      appState.type = v;
+      stockings.setType(v);
+      lenCtrl.enable(STOCKING_TYPES[v]?.adjustable !== false);
+    });
+  const lenCtrl = g0.add(st, 'length', 0, 1, 0.001).name('丝袜长度 (小腿→大腿根)').onChange((v) => {
+    appState.length = v;
+    stockings.setLength(v);
+  });
+  lenCtrl.enable(STOCKING_TYPES[st.type]?.adjustable !== false);
+
+  const raw = Math.max(1, stockings.rawLegTris);
+  const subOpts = {};
+  for (const lvl of [1, 2, 3, 4]) {
+    const est = raw * lvl * lvl;
+    if (lvl > 1 && est > 140000) continue;
+    subOpts[`${lvl}× (~${est >= 10000 ? (est / 10000).toFixed(1) + '万' : est}面)`] = lvl;
+  }
+  g0.add(st, 'subdivision', subOpts).name('丝袜面数精度').onChange((v) => {
+    appState.subdivision = v;
+    stockings.setSubdivision(v);
+    if (wireMesh) wireMesh.geometry = stockings.mesh.geometry;
+    updateStats();
+  });
+  g0.add(st, 'bandWidth', 0, 0.14, 0.001).name('袜口宽度').onChange(set('bandWidth'));
+  g0.add(st, 'bandOpacity', 0.4, 1.0, 0.01).name('袜口厚度').onChange(set('bandOpacity'));
+  g0.add(st, 'weltIndent', 0, 0.0035, 0.0001).name('袜口勒肉感').onChange(set('weltIndent'));
+
+  // 2. Frost & Sheer
+  const g1 = gui.addFolder('雾面与透肤');
+  g1.addColor(st, 'color').name('丝袜底色').onChange(set('color'));
+  g1.add(st, 'denier', 5, 100, 1).name('丹尼数 (D)').onChange(set('denier'));
+  g1.add(st, 'fresnelPower', 0.5, 1.4, 0.01).name('边缘轮廓变浓').onChange(set('fresnelPower'));
+  g1.add(st, 'frostBody', 0, 1, 0.01).name('雾面覆盖 (腿部)').onChange(set('frostBody'));
+  g1.add(st, 'frostFoot', 0, 1, 0.01).name('雾面覆盖 (足部)').onChange(set('frostFoot'));
+  g1.add(st, 'frostClearAtStretch', 0, 1, 0.01).name('拉伸清除雾面').onChange(set('frostClearAtStretch'));
+  g1.add(st, 'frostSmoothness', 0, 1, 0.01).name('雾面柔和度').onChange(set('frostSmoothness'));
+  g1.add(st, 'frostBoundary', 0, 1.5, 0.01).name('边缘轮廓浓度').onChange(set('frostBoundary'));
+  g1.addColor(st, 'frostColor').name('雾面散射色').onChange(set('frostColor'));
+  g1.add(st, 'reinforce', 0, 1, 0.01).name('足尖加固').onChange(set('reinforce'));
+  g1.add(st, 'stretchFade', 0, 1, 0.01).name('腿型拉伸透肉').onChange(set('stretchFade'));
+
+  // 3. Pearl & Glints
+  const g2 = gui.addFolder('珠光与闪点');
+  g2.add(st, 'pearlStrength', 0, 1.5, 0.01).name('珠光强度').onChange(set('pearlStrength'));
+  g2.add(st, 'pearlGrainScale', 180, 1000, 1).name('珠光颗粒度').onChange(set('pearlGrainScale'));
+  g2.add(st, 'pearlEdgeStrength', 0, 0.8, 0.01).name('边缘珠光').onChange(set('pearlEdgeStrength'));
+  g2.add(st, 'pearlEdgePower', 0, 1, 0.01).name('边缘珠光宽度').onChange(set('pearlEdgePower'));
+  g2.add(st, 'pearlGlintStrength', 0, 2.5, 0.01).name('闪点强度').onChange(set('pearlGlintStrength'));
+  g2.add(st, 'pearlGlintDensity', 0, 0.45, 0.005).name('闪点密度').onChange(set('pearlGlintDensity'));
+  g2.add(st, 'specular', 0, 1.2, 0.01).name('丝光高光').onChange(set('specular'));
+  g2.add(st, 'gloss', 8, 120, 1).name('丝光锐度').onChange(set('gloss'));
+  g2.addColor(st, 'sheenColor').name('丝光颜色').onChange(set('sheenColor'));
+  g2.close();
+
+  // 4. Weave & Wrinkles
+  const g3 = gui.addFolder('编织与褶皱');
+  g3.add(st, 'weaveTiling', 20, 110, 1).name('编织密度').onChange(set('weaveTiling'));
+  g3.add(st, 'weaveNormalStr', 0, 1.5, 0.01).name('编织法线强度').onChange(set('weaveNormalStr'));
+  g3.add(st, 'weaveContrast', 0, 0.12, 0.002).name('编织对比度').onChange(set('weaveContrast'));
+  g3.add(st, 'ankleWrinkle', 0, 1.5, 0.01).name('脚踝褶皱').onChange(set('ankleWrinkle'));
+  g3.add(st, 'wrinkleStrength', 0, 15, 0.1).name('拉扯/按压褶皱').onChange(set('wrinkleStrength'));
+  g3.add(st, 'tensionNormalBoost', 0, 3, 0.05).name('张力法线增强').onChange(set('tensionNormalBoost'));
+  g3.close();
+
+  // 5. Interaction & Cloth Physics
+  const P = interaction.params;
+  const g4 = gui.addFolder('实时布料与撕破交互');
+  const modeObj = { mode: interaction.mode };
+  const modeCtrl = g4.add(modeObj, 'mode', { '拉扯 PULL': 'pull', '撕破 TEAR': 'tear', '按压 PRESS': 'press' })
+    .name('交互模式')
+    .onChange((m) => setInteractionMode(m, modeObj, modeCtrl));
+  g4.add(P, 'autoTear').name('过度拉扯自动撕破');
+  g4.add(P, 'tearDistance', 0.12, 0.50, 0.01).name('撕裂阈值距离');
+  g4.add(P, 'pullRadius', 0.08, 0.32, 0.005).name('拉扯受力范围');
+  g4.add(P, 'skinCling', 0.06, 0.48, 0.01).name('锥形收束度');
+  g4.add(P, 'elasticity', 0.2, 0.95, 0.01).name('布料弹性松弛');
+  g4.add(P, 'returnSpeed', 0.1, 0.65, 0.01).name('松手回弹速度');
+  g4.add(P, 'holeSize', 0.4, 2.2, 0.05).name('破洞大小');
+  g4.add(P, 'runLength', 0.3, 2.5, 0.05).name('抽丝裂口长度');
+  g4.add(P, 'runSpeed', 0, 3, 0.05).name('抽丝蔓延速度');
+  g4.add({ clear: () => stockings.clearHoles() }, 'clear').name('清除所有破洞 (R)');
+
+  // 6. Studio & Display
+  const g5 = gui.addFolder('摄影棚与显示');
+  g5.add(st, 'studio', { '蓝灰棚拍 (视频1风)': 'slate', '暗调棚拍 (视频2风)': 'dark' })
+    .name('布光风格')
+    .onChange((v) => { appState.studio = v; applyStudio(v); });
+  g5.add(st, 'showStocking').name('显示丝袜').onChange((v) => { appState.showStocking = v; stockings.setVisible(v); });
+  g5.add(st, 'showWire').name('显示丝袜线框 (W)').onChange((v) => { appState.showWire = v; if (wireMesh) wireMesh.visible = v; });
+  g5.add(st, 'offset', 0.0004, 0.004, 0.0001).name('贴肤法线偏移').onChange(set('offset'));
+  g5.close();
+
+  if (innerWidth < 900) gui.close();
+}
+
+function setInteractionMode(m) {
+  if (!interaction) return;
+  interaction.mode = m;
+  appState.mode = m;
+  syncModeButtons();
+  if (gui) {
+    gui.controllersRecursive().forEach((c) => {
+      if (c.property === 'mode') { c.object.mode = m; c.updateDisplay(); }
+    });
+  }
+}
+
+// ------------------------------------------------------------------ DOM events (buttons, upload, drag&drop, hotkeys)
+document.querySelectorAll('#modes button').forEach((b) => b.addEventListener('click', () => setInteractionMode(b.dataset.mode)));
+document.querySelectorAll('#views button').forEach((b) => b.addEventListener('click', () => setView(+b.dataset.view)));
+
+const fileInput = document.getElementById('fileInput');
+document.getElementById('btnUpload').addEventListener('click', () => fileInput.click());
+document.getElementById('btnFlip').addEventListener('click', flipModel180);
+document.getElementById('btnResetModel').addEventListener('click', () => {
+  appState.subdivision = 'auto';
+  loadModelFromUrl(DEFAULT_MODEL_URL, '默认模型', false, 'glb');
+});
+fileInput.addEventListener('change', (e) => {
+  const f = e.target.files?.[0];
+  fileInput.value = '';
+  if (f) loadModelFile(f);
+});
+
+// Drag-and-drop onto viewport
+const dropOverlay = document.getElementById('dropOverlay');
+let dragDepth = 0;
+window.addEventListener('dragenter', (e) => {
+  if (e.dataTransfer?.types?.includes('Files')) {
+    e.preventDefault();
+    dragDepth++;
+    dropOverlay.classList.add('visible');
+  }
+});
+window.addEventListener('dragover', (e) => {
+  if (e.dataTransfer?.types?.includes('Files')) e.preventDefault();
+});
+window.addEventListener('dragleave', () => {
+  dragDepth = Math.max(0, dragDepth - 1);
+  if (dragDepth === 0) dropOverlay.classList.remove('visible');
+});
+window.addEventListener('drop', (e) => {
+  e.preventDefault();
+  dragDepth = 0;
+  dropOverlay.classList.remove('visible');
+  const f = e.dataTransfer?.files?.[0];
+  if (f) loadModelFile(f);
+});
+
+addEventListener('keydown', (e) => {
+  if (e.target && ['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName)) return;
+  if (e.key === '1') setInteractionMode('pull');
+  if (e.key === '2') setInteractionMode('tear');
+  if (e.key === '3') setInteractionMode('press');
+  if ((e.key === 'r' || e.key === 'R') && stockings) stockings.clearHoles();
+  if ((e.key === 'w' || e.key === 'W') && wireMesh) {
+    appState.showWire = !appState.showWire;
+    wireMesh.visible = appState.showWire;
+    gui?.controllersRecursive().forEach((c) => {
+      if (c.property === 'showWire') { c.object.showWire = appState.showWire; c.updateDisplay(); }
+    });
+  }
+  if (e.key === 'h' || e.key === 'H') {
+    const h = document.getElementById('help');
+    h.style.display = h.style.display === 'none' ? '' : 'none';
+  }
+});
+
+// ------------------------------------------------------------------ automated verification helper (?test=...)
+function runTest(kind) {
+  setTimeout(() => {
+    if (!stockings || !interaction) return;
+    const I = stockings.info;
+    const samplePt = (side, yFrac, ang) => {
+      const y = I.minY + I.legLen * yFrac;
+      const ax = side > 0 ? I.axisL : I.axisR;
+      const rad = I.refRadius * 1.05;
+      return new THREE.Vector3(ax.x + ax.y * y + Math.cos(ang) * rad, y, ax.z + ax.w * y + Math.sin(ang) * rad);
+    };
+    if (kind === 'tear') {
+      stockings.addHole(samplePt(1, 0.72, Math.PI * 0.45), 1, I.legLen * 0.026, 1.0);
+      stockings.addHole(samplePt(1, 0.56, Math.PI * 0.50), 1, I.legLen * 0.030, 1.0);
+      stockings.addHole(samplePt(1, 0.42, Math.PI * 0.47), 1, I.legLen * 0.020, 1.0);
+      stockings.addHole(samplePt(-1, 0.64, Math.PI * 0.54), -1, I.legLen * 0.024, 1.0);
+      stockings.addHole(samplePt(-1, 0.45, Math.PI * 0.50), -1, I.legLen * 0.027, 1.0);
+    } else if (kind === 'pull') {
+      interaction.params.autoTear = false;
+      const y = I.minY + I.legLen * 0.72;
+      const ax = I.axisR;
+      const bindPt = new THREE.Vector3(ax.x + ax.y * y - I.thighR * 1.02, y, ax.z + ax.w * y + I.thighR * 0.12);
+      const norm = new THREE.Vector3(-1, 0, 0.12).normalize();
+      const delta = new THREE.Vector3(-I.legLen * 0.24, -I.legLen * 0.02, I.legLen * 0.01);
+      interaction.startPull(bindPt, norm, -1, delta);
+    }
+    setTimeout(() => (document.title = 'READY'), 1600);
+  }, 450);
+}
+
+// ------------------------------------------------------------------ initial load & animation loop
+loadModelFromUrl(DEFAULT_MODEL_URL, '默认模型', false, 'glb').then((ok) => {
+  if (ok) {
+    setView(+(qs.get('view') || 0), true);
+    if (qs.has('test')) runTest(qs.get('test'));
+  }
+});
+
+const clock = new THREE.Clock();
+renderer.setAnimationLoop(() => {
+  const dt = clock.getDelta();
+  const t = clock.elapsedTime;
+  if (viewAnim) {
+    viewAnim.t = Math.min(1, viewAnim.t + dt * 1.8);
+    const k = 1 - Math.pow(1 - viewAnim.t, 3);
+    camera.position.lerpVectors(viewAnim.from.pos, viewAnim.to.pos, k);
+    controls.target.lerpVectors(viewAnim.from.target, viewAnim.to.target, k);
+    if (viewAnim.t >= 1) viewAnim = null;
+  }
+  controls.update();
+  if (interaction) interaction.update(dt);
+  if (stockings) stockings.update(dt, t, { key, fill, rim, hemi });
+  renderer.render(scene, camera);
+});
+
+addEventListener('resize', () => {
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+});

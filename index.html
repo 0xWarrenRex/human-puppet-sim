@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>丝袜质感实时模拟 · Stocking Sim</title>
+  <style>
+    * { box-sizing: border-box; }
+    html, body { margin: 0; height: 100%; overflow: hidden; font-family: system-ui, "Microsoft YaHei", sans-serif; transition: background .35s ease; }
+    body.studio-slate { background: radial-gradient(ellipse at 50% 42%, #4a667a 0%, #2a3e4d 58%, #15212a 100%); }
+    body.studio-dark  { background: radial-gradient(ellipse at 50% 46%, #14161a 0%, #07080a 62%, #020304 100%); }
+    #app { position: fixed; inset: 0; }
+    canvas { display: block; touch-action: none; }
+    #topbar { position: fixed; left: 16px; top: 16px; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; z-index: 10; max-width: calc(100vw - 290px); }
+    #modes, #modelActions { display: flex; gap: 6px; }
+    .sep { width: 1px; height: 22px; background: rgba(255,255,255,0.16); margin: 0 3px; }
+    #views { position: fixed; left: 16px; bottom: 16px; display: flex; flex-direction: column; gap: 6px; z-index: 10; }
+    #topbar button, #views button {
+      font: 600 11px system-ui, "Microsoft YaHei", sans-serif;
+      letter-spacing: .05em;
+      color: #e4edf3;
+      background: rgba(24, 36, 45, 0.82);
+      border: 1px solid rgba(110, 150, 175, 0.38);
+      backdrop-filter: blur(8px);
+      padding: 7px 13px;
+      border-radius: 4px;
+      cursor: pointer;
+      transition: background .15s, border-color .15s;
+    }
+    #topbar button:hover, #views button:hover { background: rgba(45, 68, 84, 0.92); }
+    #topbar button.active, #views button.active { background: #4a7894; border-color: #82b8d8; color: #fff; }
+    #btnUpload { background: rgba(44, 86, 108, 0.88) !important; border-color: rgba(125, 196, 232, 0.58) !important; }
+    #btnUpload:hover { background: rgba(58, 112, 140, 0.96) !important; }
+    #help {
+      position: fixed; left: 16px; top: 56px; z-index: 10;
+      color: #d2dee6; font-size: 12px; line-height: 1.65;
+      background: rgba(10, 16, 22, 0.62); border: 1px solid rgba(255,255,255,0.08);
+      backdrop-filter: blur(8px); padding: 9px 12px; border-radius: 6px; max-width: 360px;
+    }
+    #stats {
+      position: fixed; left: 50%; transform: translateX(-50%); bottom: 16px; z-index: 10;
+      color: rgba(220, 232, 240, 0.88); font: 500 11px ui-monospace, Consolas, monospace;
+      background: rgba(10, 16, 22, 0.65); padding: 6px 13px; border-radius: 5px;
+      border: 1px solid rgba(255,255,255,0.1); backdrop-filter: blur(8px); white-space: nowrap;
+    }
+    #loading {
+      position: fixed; inset: 0; display: grid; place-items: center;
+      color: #eef5fa; font-size: 14px; letter-spacing: .04em;
+      background: rgba(10, 16, 22, 0.45); backdrop-filter: blur(4px);
+      pointer-events: none; z-index: 25;
+    }
+    #loading.hidden { display: none; }
+    #dropOverlay {
+      position: fixed; inset: 14px; z-index: 30; display: none; place-items: center;
+      border: 2px dashed rgba(130, 200, 235, 0.85); border-radius: 12px;
+      background: rgba(14, 26, 36, 0.78); backdrop-filter: blur(8px);
+      color: #eef6fc; font-size: 16px; font-weight: 600; letter-spacing: .04em; pointer-events: none;
+    }
+    #dropOverlay.visible { display: grid; }
+    #toast {
+      position: fixed; left: 50%; bottom: 54px; transform: translateX(-50%); z-index: 28;
+      background: rgba(14, 24, 32, 0.88); border: 1px solid rgba(130, 195, 225, 0.45);
+      color: #e6f2fa; font-size: 12px; padding: 8px 16px; border-radius: 6px;
+      backdrop-filter: blur(8px); opacity: 0; pointer-events: none; transition: opacity .25s ease;
+      max-width: 72vw; text-align: center;
+    }
+    #toast.show { opacity: 1; }
+  </style>
+</head>
+<body class="studio-slate">
+  <div id="app"></div>
+  <div id="loading">加载模型与高面数细分中…</div>
+  <div id="dropOverlay">松开鼠标即可上传人物模型并自动套上丝袜（支持 GLB / GLTF / VRM / FBX / OBJ）</div>
+  <div id="toast"></div>
+  <input id="fileInput" type="file" accept=".glb,.gltf,.vrm,.fbx,.obj" hidden />
+
+  <div id="topbar">
+    <div id="modes">
+      <button data-mode="pull" class="active">拉扯 PULL</button>
+      <button data-mode="tear">撕破 TEAR</button>
+      <button data-mode="press">按压 PRESS</button>
+    </div>
+    <div class="sep"></div>
+    <div id="modelActions">
+      <button id="btnUpload" title="支持上传本地 GLB / GLTF / VRM / FBX / OBJ 人物模型，也可直接拖入画面">⬆ 上传模型</button>
+      <button id="btnFlip" title="将人物水平旋转 180°（适配背面朝前的 VRM/FBX 模型）">↻ 转身 180°</button>
+      <button id="btnResetModel" style="display:none" title="切回内置默认角色模型">默认模型</button>
+    </div>
+  </div>
+
+  <div id="help">
+    <b>左键拖动丝袜</b>：局部布料拉扯 / 过拉撕破 / 划破抽丝<br />
+    <b>上传模型</b>：点击上方按钮或直接拖入 <code>.glb / .vrm / .fbx / .obj</code> 文件<br />
+    快捷键：<code>1/2/3</code> 模式 · <code>R</code> 清除破洞 · <code>W</code> 线框 · <code>H</code> 隐藏说明
+  </div>
+
+  <div id="views">
+    <button data-view="0" class="active">VIEW 01 · 大腿</button>
+    <button data-view="1">VIEW 02 · 特写</button>
+    <button data-view="2">VIEW 03 · 脚踝</button>
+    <button data-view="3">VIEW 04 · 全身</button>
+  </div>
+  <div id="stats">初始化…</div>
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>
