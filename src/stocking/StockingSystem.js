@@ -696,33 +696,122 @@ varying float vStkIsLeg;`
     if (!v) this.backMesh.visible = false;
   }
 
-  // ------------------------------------------------------------------ tears & ladders
-  addHole(center, side, radius, stage = 1.0) {
+  // ------------------------------------------------------------------ tears, progressive snags & elastic expansion
+  _pickSatMode() {
+    const u = Math.random();
+    if (u < 0.34) return 0; // clean single taut oval / almond
+    if (u < 0.66) return 1; // 1 asymmetric companion hole (top OR bottom)
+    if (u < 0.87) return 2; // 2 varied companion holes (split poles OR staggered pair)
+    return 3;               // vertical figure-8 double-rupture
+  }
+
+  /**
+   * Link two tears on the same vertical knit wale with a silky connecting run
+   * (mirrors continuous vertical tearing in reference video).
+   */
+  _linkSameWale(hole) {
+    const I = this.info;
+    const s = hole.side >= 0 ? 1 : -1;
+    const ax = s >= 0 ? I.axisL : I.axisR;
+    const angOf = (pt) => Math.atan2(pt.z - (ax.z + ax.w * pt.y), pt.x - (ax.x + ax.y * pt.y));
+    const a0 = angOf(hole.center);
+    for (const other of this.holes) {
+      if (other === hole || !other.ruptured) continue;
+      if ((other.side >= 0 ? 1 : -1) !== s) continue;
+      let da = angOf(other.center) - a0;
+      da = ((da + Math.PI) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2) - Math.PI;
+      const arcX = Math.abs(da) * I.refRadius;
+      const dy = other.center.y - hole.center.y;
+      if (arcX < Math.max(hole.r, other.r) * 1.45 && Math.abs(dy) < I.legLen * 0.24) {
+        const span = Math.abs(dy) * 0.68;
+        if (dy > 0) {
+          hole.upMax = Math.max(hole.upMax, span);
+          other.downMax = Math.max(other.downMax, span);
+          other.speed = Math.max(other.speed, I.legLen * 0.22);
+        } else {
+          hole.downMax = Math.max(hole.downMax, span);
+          other.upMax = Math.max(other.upMax, span);
+          other.speed = Math.max(other.speed, I.legLen * 0.22);
+        }
+      }
+    }
+  }
+
+  /** Start a progressive pre-rupture snag during continuous pulling. */
+  beginSnag(center, side, radius) {
     const I = this.info;
     if (this.holes.length >= MAX_HOLES) this.holes.shift();
     const r = radius ?? I.legLen * THREE.MathUtils.randFloat(0.018, 0.030);
-    const full = stage > 0.5;
     const ls = this.runLengthScale ?? 1.0;
-    this.holes.push({
+    const hole = {
       center: center.clone(),
       r,
       side: side || 1,
       seed: Math.random() * 100,
-      stage,
-      targetStage: stage,
-      tilt: THREE.MathUtils.randFloat(-0.28, 0.28),
-      aspect: THREE.MathUtils.randFloat(0.46, 1.08),
-      style: Math.random(),
+      ruptured: false,
+      openPos: 0.06,          // <=0.45: progressive snag; >0.45: elastic hole opening
+      openVel: 0,
+      satMode: this._pickSatMode(),
+      satOpen: 0,
+      satDelay: THREE.MathUtils.randFloat(0.05, 0.13),
+      tilt: THREE.MathUtils.randFloat(-0.18, 0.18),
+      aspect: THREE.MathUtils.randFloat(0.52, 0.98),
       up: 0,
       down: 0,
-      upMax: I.legLen * THREE.MathUtils.randFloat(full ? 0.018 : 0.025, full ? 0.068 : 0.075) * ls,
-      downMax: I.legLen * THREE.MathUtils.randFloat(full ? 0.022 : 0.025, full ? 0.080 : 0.075) * ls,
-      speed: I.legLen * THREE.MathUtils.randFloat(0.14, 0.30),
-      grow: full ? 0.2 : 0.6,
-    });
+      upMax: I.legLen * THREE.MathUtils.randFloat(0.020, 0.064) * ls,
+      downMax: I.legLen * THREE.MathUtils.randFloat(0.024, 0.076) * ls,
+      speed: I.legLen * THREE.MathUtils.randFloat(0.16, 0.34),
+    };
+    this.holes.push(hole);
+    this._writeHoles();
+    return hole;
+  }
+
+  /** Advance a live snag as the user pulls harder (progress in 0..1). */
+  updateSnag(hole, progress) {
+    if (!hole || hole.ruptured) return;
+    const p = THREE.MathUtils.clamp(progress, 0.04, 1.0);
+    hole.openPos = Math.max(hole.openPos, 0.05 + p * 0.39);
+    const span = this.info.legLen * (0.025 + p * 0.075) * (this.runLengthScale ?? 1.0);
+    hole.up = Math.max(hole.up, span * 0.7);
+    hole.down = Math.max(hole.down, span * 0.9);
     this._writeHoles();
   }
 
+  /** Snap a snag open from its center with taut elastic outward overshoot! */
+  ruptureSnag(hole) {
+    if (!hole || hole.ruptured) return;
+    hole.ruptured = true;
+    hole.openPos = 0.48;   // starts at tiny pinpoint center
+    hole.openVel = 6.2;    // rapid elastic snap outward (overshoots ~1.09 then settles at 1.0!)
+    hole.satOpen = 0;
+    hole.speed = Math.max(hole.speed, this.info.legLen * 0.28);
+    this._linkSameWale(hole);
+    this._writeHoles();
+  }
+
+  /** Cancel a very faint snag if user released gently before fibers permanently slipped. */
+  cancelSnag(hole) {
+    if (!hole || hole.ruptured) return;
+    if (hole.openPos < 0.16) {
+      const idx = this.holes.indexOf(hole);
+      if (idx >= 0) this.holes.splice(idx, 1);
+      this._writeHoles();
+    }
+  }
+
+  /** Create a tear directly (snaps open from center with elastic spring expansion!). */
+  addHole(center, side, radius, stage = 1.0) {
+    const hole = this.beginSnag(center, side, radius);
+    if (stage > 0.5) {
+      this.ruptureSnag(hole);
+    } else {
+      this.updateSnag(hole, 0.75);
+    }
+    return hole;
+  }
+
+  /** Expand / pop open a nearby tear or snag when pulled or dragged over again. */
   expandNearbyHole(center, side, boost = 1.0) {
     const I = this.info;
     const s = side >= 0 ? 1 : -1;
@@ -730,13 +819,18 @@ varying float vStkIsLeg;`
     for (let i = this.holes.length - 1; i >= 0; i--) {
       const h = this.holes[i];
       if ((h.side >= 0 ? 1 : -1) !== s) continue;
-      if (h.center.distanceTo(center) < Math.max(h.r * 1.9, I.legLen * 0.04)) {
-        h.targetStage = 1.0;
-        h.r = Math.min(I.legLen * 0.060, h.r * (1.0 + 0.16 * boost));
-        h.upMax = Math.min(I.legLen * 0.14 * ls, h.upMax + I.legLen * 0.018 * boost * ls);
-        h.downMax = Math.min(I.legLen * 0.16 * ls, h.downMax + I.legLen * 0.022 * boost * ls);
-        h.speed = Math.max(h.speed, I.legLen * 0.18);
-        this._writeHoles();
+      if (h.center.distanceTo(center) < Math.max(h.r * 2.2, I.legLen * 0.045)) {
+        if (!h.ruptured) {
+          this.ruptureSnag(h);
+        } else {
+          h.r = Math.min(I.legLen * 0.062, h.r * (1.0 + 0.18 * boost));
+          h.openVel += 2.6 * boost; // fresh elastic kick outward!
+          h.upMax = Math.min(I.legLen * 0.16 * ls, h.upMax + I.legLen * 0.022 * boost * ls);
+          h.downMax = Math.min(I.legLen * 0.18 * ls, h.downMax + I.legLen * 0.025 * boost * ls);
+          h.speed = Math.max(h.speed, I.legLen * 0.22);
+          this._linkSameWale(h);
+          this._writeHoles();
+        }
         return true;
       }
     }
@@ -753,10 +847,13 @@ varying float vStkIsLeg;`
     d.fill(0);
     this.holes.forEach((h, i) => {
       const o = i * HOLE_TEXELS * 4;
-      const g = Math.min(1, 0.35 + h.grow * 0.65);
-      d[o] = h.center.x; d[o + 1] = h.center.y; d[o + 2] = h.center.z; d[o + 3] = h.r * g;
+      // Texel 0: (cx, cy, cz, r)
+      d[o] = h.center.x; d[o + 1] = h.center.y; d[o + 2] = h.center.z; d[o + 3] = h.r;
+      // Texel 1: (seed, runUp, runDown, side)
       d[o + 4] = h.seed; d[o + 5] = h.up; d[o + 6] = h.down; d[o + 7] = h.side >= 0 ? 1 : -1;
-      d[o + 8] = h.stage; d[o + 9] = h.tilt; d[o + 10] = h.aspect; d[o + 11] = h.style;
+      // Texel 2: (openAmt, tilt, aspect, satMode + satOpen * 0.99)
+      const packedSat = h.satMode + Math.min(0.99, Math.max(0, h.satOpen));
+      d[o + 8] = h.openPos; d[o + 9] = h.tilt; d[o + 10] = h.aspect; d[o + 11] = packedSat;
     });
     this.uniforms.uHoleCount.value = this.holes.length;
     this.holeTex.needsUpdate = true;
@@ -768,7 +865,7 @@ varying float vStkIsLeg;`
     const [px, pz] = ax(p.y, side);
     const ang = Math.atan2(p.z - pz, p.x - px);
     for (const h of this.holes) {
-      if (h.stage < 0.5) continue;
+      if (!h.ruptured) continue;
       if ((h.side >= 0) !== (side >= 0)) continue;
       const [cx, cz] = ax(h.center.y, side);
       const angC = Math.atan2(h.center.z - cz, h.center.x - cx);
@@ -776,7 +873,8 @@ varying float vStkIsLeg;`
       da = ((da + Math.PI) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2) - Math.PI;
       const qx = da * Math.hypot(h.center.x - cx, h.center.z - cz);
       const qy = p.y - h.center.y;
-      if (Math.hypot(qx / (h.r * 0.72), qy / (h.r * 1.15)) < 0.80) return true;
+      // Only treat the inner empty center as bare skin, so user can still grab right along the torn rim!
+      if (Math.hypot(qx / (h.r * 0.58), qy / (h.r * 0.85)) < 0.72) return true;
     }
     return false;
   }
@@ -839,17 +937,37 @@ varying float vStkIsLeg;`
       this.uniforms.uPullActive.value = this.cloth.isActive ? 1.0 : 0.0;
     }
 
+    // Animate damped spring-overshoot elastic hole expansion + staggered companion pops + vertical runs
     let dirty = false;
+    const cdt = Math.min(dt, 1 / 30);
     for (const h of this.holes) {
-      if (h.grow < 1) { h.grow = Math.min(1, h.grow + dt * 7.5); dirty = true; }
-      if (h.stage < h.targetStage) { h.stage = Math.min(h.targetStage, h.stage + dt * 6.0); dirty = true; }
-      if (h.up < h.upMax || h.down < h.downMax) {
-        const s = h.speed * dt * (this.runSpeed ?? 1);
-        h.up = Math.min(h.upMax, h.up + s * (0.6 + Math.random()));
-        h.down = Math.min(h.downMax, h.down + s * (0.6 + Math.random()));
-        h.speed *= Math.pow(0.38, dt);
-        if (h.speed < this.info.legLen * 0.004) { h.upMax = h.up; h.downMax = h.down; }
-        dirty = true;
+      if (h.ruptured) {
+        if (Math.abs(1.0 - h.openPos) > 0.002 || Math.abs(h.openVel) > 0.005) {
+          const acc = (1.0 - h.openPos) * 145 - h.openVel * 14.5;
+          h.openVel += acc * cdt;
+          h.openPos = Math.max(0.46, h.openPos + h.openVel * cdt);
+          if (Math.abs(1.0 - h.openPos) < 0.002 && Math.abs(h.openVel) < 0.005) {
+            h.openPos = 1.0;
+            h.openVel = 0;
+          }
+          dirty = true;
+        }
+        if (h.satMode > 0 && h.satOpen < 0.99) {
+          if (h.satDelay > 0) {
+            h.satDelay -= cdt;
+          } else {
+            h.satOpen = Math.min(0.99, h.satOpen + cdt * 5.2);
+          }
+          dirty = true;
+        }
+        if (h.up < h.upMax || h.down < h.downMax) {
+          const s = h.speed * cdt * (this.runSpeed ?? 1);
+          h.up = Math.min(h.upMax, h.up + s * (0.65 + Math.random() * 0.7));
+          h.down = Math.min(h.downMax, h.down + s * (0.65 + Math.random() * 0.7));
+          h.speed *= Math.pow(0.36, cdt);
+          if (h.speed < this.info.legLen * 0.004) { h.upMax = h.up; h.downMax = h.down; }
+          dirty = true;
+        }
       }
     }
     if (dirty) this._writeHoles();

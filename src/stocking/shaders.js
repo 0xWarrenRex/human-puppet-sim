@@ -330,7 +330,7 @@ void main() {
   float ankleFront = smoothstep(-0.25, 0.55, vBindN.z) * 0.8 + 0.2;
   float ankleMask = ankleBand * ankleFront * uAnkleWrinkle;
 
-  // ---------------- tears: global organic SDF (diverse shapes, seamless merging, feathery runs) ----------------
+  // ---------------- tears: taut elastic SDF + live pull-widening + progressive snag ladders ----------------
   float minSdf = 0.25;
   float holeMask = 0.0;
   float rimMask = 0.0;
@@ -338,8 +338,13 @@ void main() {
   float runMask = 0.0;
   float runRung = 0.0;
   float runBorder = 0.0;
+  float snagMask = 0.0;
+  float snagRung = 0.0;
   float bridgeThread = 0.0;
   vec2 rimGrad = vec2(0.0);
+
+  // Local live cloth tension widens existing holes dynamically as nearby fabric is pulled!
+  float liveWiden = 1.0 + clamp(vTension * 0.45 + vLift * 0.25, 0.0, 0.70);
 
   for (int i = 0; i < MAX_HOLES; i++) {
     if (i >= uHoleCount) break;
@@ -357,124 +362,153 @@ void main() {
     float da = mod(ang - angC + PI, PI2) - PI;
     vec2 q = vec2(da * cRad, p.y - hc.y);
 
-    // Quick bounding reject
-    if (abs(q.x) > r * 3.2) continue;
     float runUp = hd.y, runDown = hd.z;
-    if (q.y > runUp + r * 3.0 || q.y < -(runDown + r * 3.0)) continue;
+    if (abs(q.x) > r * 3.8) continue;
+    if (q.y > runUp + r * 3.4 || q.y < -(runDown + r * 3.4)) continue;
 
     float seed = hd.x;
-    float stage = hm.x;       // 0.25 = snag only, 1.0 = full ripped tear
+    float openAmt = hm.x;           // <=0.45: pre-rupture snag progress; >0.45: elastic hole opening (0.45..1.55 with overshoot!)
     float tilt = hm.y;
-    float aspect = max(hm.z, 0.35); // width/height variety: 0.42 skinny slit .. 1.12 oval
-    float style = hm.w;       // random 0..1 per hole
+    float aspect = clamp(hm.z, 0.48, 1.05);
+    // hm.w encodes: floor(hm.w) = mode (0..3), fract(hm.w) = delayed satellite opening (0..1)
+    float satMode = floor(hm.w);
+    float satOpen = fract(hm.w);
 
-    // Per-hole independent random DNA
-    vec3 r1 = hash32(vec2(seed, style * 41.3 + 3.7));
-    vec3 r2 = hash32(vec2(seed + 19.1, style * 73.9 + 11.2));
-    vec3 r3 = hash32(vec2(seed + 47.7, style * 19.7 + 5.1));
+    vec3 r1 = hash32(vec2(seed, satMode * 19.7 + 3.1));
+    vec3 r2 = hash32(vec2(seed + 17.3, satMode * 37.1 + 9.4));
+    vec3 r3 = hash32(vec2(seed + 53.9, satMode * 61.3 + 2.7));
 
-    // Rotate by hole tilt
     float ct = cos(tilt), st = sin(tilt);
     vec2 qr = vec2(q.x * ct - q.y * st, q.x * st + q.y * ct);
 
-    if (stage > 0.45) {
-      float holeScale = smoothstep(0.45, 0.95, stage);
-      float rr = r * holeScale;
+    if (openAmt > 0.45) {
+      // Elastic spring-outward expansion from pinpoint center (can slightly overshoot >1.0 then settle!)
+      float expand = max(0.04, (openAmt - 0.45) / 0.55);
+      float rr = r * expand * liveWiden;
 
-      // Asymmetric organic shape warp: teardrop taper + S/crescent curve + angular harmonics + low-freq fbm
+      // Under circumferential hoop tension, torn nylon pulls into CLEAN, SMOOTH, TAUT ovals/almonds!
       vec2 uq = qr / max(rr, 1e-5);
-      float taper = (r1.x - 0.5) * 0.62;      // pear / inverted-teardrop asymmetry
-      float bend = (r1.y - 0.5) * 0.44;       // curved crescent / bean bend
-      float pinch = (r1.z - 0.5) * 0.28;      // slight waist pinch or belly bulge
+      float taper = (r1.x - 0.5) * 0.24;  // gentle natural almond/pear taper
+      float bend = (r1.y - 0.5) * 0.16;   // very subtle curve
       vec2 qw = vec2(
-        (uq.x + bend * uq.y * uq.y) * (1.0 + clamp(taper * uq.y, -0.42, 0.55)),
-        uq.y * (1.0 + pinch * uq.x)
+        (uq.x + bend * uq.y * uq.y) * (1.0 + clamp(taper * uq.y, -0.22, 0.26)),
+        uq.y
       );
 
-      float rx = clamp(aspect, 0.40, 1.12);
-      float ry = clamp(1.0 / sqrt(rx), 0.88, 1.55);
+      float rx = aspect;
+      float ry = clamp(1.0 / sqrt(rx), 0.96, 1.44);
       vec2 qn = qw / vec2(rx, ry);
 
-      float theta = atan(qn.y, qn.x);
-      float harm =
-        sin(theta * 2.0 + r2.x * PI2) * 0.08 * r3.x +
-        sin(theta * 3.0 + r2.y * PI2) * 0.09 * r3.y +
-        sin(theta * 4.0 + r2.z * PI2) * 0.05 * r3.z;
-      float nWarp = (fbm2(qn * 1.35 + seed * 13.7) - 0.5) * 0.34;
-      float e = length(qn) + harm + nWarp;
+      // Gentle smooth organic contour variation (NO lumpy polygons!)
+      float nWarp = (fbm2(qn * 1.25 + seed * 13.7) - 0.5) * 0.15;
+      float e = length(qn) + nWarp;
       float sdf = (e - 1.0) * rr * sqrt(rx * ry);
 
-      // Randomized companion / lobe topology (completely different per tear!):
-      // style < 0.32: clean single irregular slit / teardrop (0 satellites!)
-      // 0.32..0.68:   peanut/kidney merged lobe OR 1 offset companion hole (randomly top OR bottom!)
-      // > 0.68:       asymmetric multi-hole cluster (split top/bottom or staggered diagonal!)
+      // Truly varied companion holes around the main taut oval (staggered elastic pop-open via satOpen!)
       float dirSign = r2.x > 0.5 ? 1.0 : -1.0;
 
-      if (style >= 0.32) {
-        float merged = step(0.52, r2.y); // 50% merged peanut/kidney, 50% separated companion
-        float dist1 = mix(ry * (1.12 + 0.38 * r2.z), ry * (0.68 + 0.32 * r2.z), merged);
-        vec2 off1 = vec2((r3.x - 0.5) * rr * 0.85, dirSign * rr * dist1);
-        float s1x = rr * (0.24 + 0.34 * r3.y);
-        float s1y = rr * (0.20 + 0.42 * r3.z);
-        vec2 q1 = (qr - off1) / vec2(s1x, s1y);
-        float e1 = length(q1) + (fbm2(q1 * 1.5 + seed * 29.1) - 0.5) * 0.28;
-        float sdf1 = (e1 - 1.0) * sqrt(s1x * s1y);
-        sdf = merged > 0.5 ? smin(sdf, sdf1, rr * 0.28) : min(sdf, sdf1);
+      if (satMode >= 0.5 && satOpen > 0.04) {
+        float sPop = smoothstep(0.04, 0.95, satOpen) * liveWiden;
+        if (satMode < 1.5) {
+          // Mode 1: Single asymmetric taut companion oval (randomly above OR below, varied gap & size)
+          float dist1 = ry * (1.16 + 0.34 * r2.z);
+          vec2 off1 = vec2((r3.x - 0.5) * rr * 0.55, dirSign * rr * dist1);
+          float s1x = rr * (0.26 + 0.26 * r3.y) * sPop;
+          float s1y = rr * (0.20 + 0.24 * r3.z) * sPop;
+          vec2 q1 = (qr - off1) / max(vec2(s1x, s1y), vec2(1e-5));
+          float sdf1 = (length(q1) + (vnoise(q1 * 1.6 + seed * 19.1) - 0.5) * 0.14 - 1.0) * sqrt(s1x * s1y);
+          sdf = min(sdf, sdf1);
+        } else if (satMode < 2.5) {
+          // Mode 2: Two varied companion micro-holes (either split top & bottom OR staggered pair)
+          float splitPoles = step(0.45, r2.y);
+          float dist1 = ry * (1.14 + 0.26 * r2.z);
+          vec2 off1 = vec2((r3.x - 0.5) * rr * 0.48, dirSign * rr * dist1);
+          float s1x = rr * (0.24 + 0.22 * r3.y) * sPop;
+          float s1y = rr * (0.17 + 0.18 * r3.z) * sPop;
+          vec2 q1 = (qr - off1) / max(vec2(s1x, s1y), vec2(1e-5));
+          float sdf1 = (length(q1) + (vnoise(q1 * 1.8 + seed * 11.3) - 0.5) * 0.12 - 1.0) * sqrt(s1x * s1y);
+
+          float d2Sign = splitPoles > 0.5 ? -dirSign : dirSign;
+          float dist2 = splitPoles > 0.5 ? ry * (1.18 + 0.32 * r1.z) : ry * (1.58 + 0.28 * r1.z);
+          vec2 off2 = vec2((r1.y - 0.5) * rr * 0.52, d2Sign * rr * dist2);
+          float sPop2 = smoothstep(0.25, 1.0, satOpen) * liveWiden;
+          float s2x = rr * (0.14 + 0.16 * r2.z) * max(sPop2, 0.01);
+          float s2y = rr * (0.11 + 0.16 * r1.x) * max(sPop2, 0.01);
+          vec2 q2 = (qr - off2) / max(vec2(s2x, s2y), vec2(1e-5));
+          float sdf2 = (length(q2) - 1.0) * sqrt(s2x * s2y);
+          sdf = min(sdf, min(sdf1, sPop2 > 0.05 ? sdf2 : 1.0));
+        } else {
+          // Mode 3: Vertical figure-8 / double-rupture along the same wale (smoothly fused taut peanut!)
+          float dist1 = ry * (0.82 + 0.28 * r2.z);
+          vec2 off1 = vec2((r3.x - 0.5) * rr * 0.34, dirSign * rr * dist1);
+          float s1x = rr * (0.42 + 0.22 * r3.y) * sPop;
+          float s1y = rr * (0.50 + 0.30 * r3.z) * sPop;
+          vec2 q1 = (qr - off1) / max(vec2(s1x, s1y), vec2(1e-5));
+          float sdf1 = (length(q1) + (vnoise(q1 * 1.4 + seed * 23.7) - 0.5) * 0.14 - 1.0) * sqrt(s1x * s1y);
+          sdf = smin(sdf, sdf1, rr * 0.22);
+        }
       }
 
-      if (style >= 0.68) {
-        // Second small companion: randomly opposite pole OR staggered alongside
-        float d2Sign = r3.y > 0.45 ? -dirSign : dirSign;
-        float dist2 = d2Sign == dirSign ? ry * (1.65 + 0.35 * r1.z) : ry * (1.18 + 0.35 * r1.x);
-        vec2 off2 = vec2((r1.y - 0.5) * rr * 0.95, d2Sign * rr * dist2);
-        float s2x = rr * (0.14 + 0.20 * r2.z);
-        float s2y = rr * (0.14 + 0.28 * r1.x);
-        vec2 q2 = (qr - off2) / vec2(s2x, s2y);
-        float e2 = length(q2) + (vnoise(q2 * 2.2 + seed * 7.3) - 0.5) * 0.24;
-        float sdf2 = (e2 - 1.0) * sqrt(s2x * s2y);
-        sdf = min(sdf, sdf2);
-      }
-
-      // Smoothly merge overlapping / adjacent tears into organic irregular openings!
       float prevMin = minSdf;
-      minSdf = smin(minSdf, sdf, max(rr * 0.14, 0.0018));
+      minSdf = smin(minSdf, sdf, max(rr * 0.12, 0.0015));
       if (sdf < prevMin) {
         rimGrad = normalize(qr + vec2(1e-5));
       }
 
-      // Delicate stray taut horizontal threads near the narrow ends of the tear
+      // Delicate stray taut horizontal threads bridging the pinched top/bottom corners
       float tf = qr.y / max(rr, 1e-5) * 24.0;
       float thHash = hash12(vec2(floor(tf), seed * 3.1));
-      float thLine = (1.0 - smoothstep(0.04, 0.13, abs(fract(tf) - 0.5))) * step(0.78, thHash);
-      float nearRim = smoothstep(-rr * 0.22, 0.0, sdf) * (1.0 - smoothstep(0.0, rr * 0.04, sdf));
+      float thLine = (1.0 - smoothstep(0.04, 0.13, abs(fract(tf) - 0.5))) * step(0.76, thHash);
+      float nearRim = smoothstep(-rr * 0.20, 0.0, sdf) * (1.0 - smoothstep(0.0, rr * 0.04, sdf));
       bridgeThread = max(bridgeThread, thLine * nearRim);
+    } else if (openAmt > 0.02) {
+      // Stage 1: Progressive live snag / unraveling horizontal ladder (matches Video 1 t=3.0..3.5s!)
+      float snagProg = clamp(openAmt / 0.45, 0.0, 1.0);
+      float snagLen = (runUp + runDown) * 0.5 * (0.35 + 0.65 * snagProg) + r * (0.8 + 1.8 * snagProg);
+      float alongS = abs(qr.y) / max(snagLen, 1e-5);
+      if (alongS < 1.0) {
+        float wS = r * (0.28 + 0.22 * snagProg) * (1.0 - alongS * 0.55);
+        float wobbleS = (vnoise(vec2(qr.y / max(r, 1e-4) * 3.0, seed)) - 0.5) * r * 0.10;
+        float sx = 1.0 - smoothstep(wS * 0.55, wS, abs(qr.x + wobbleS));
+        float sy = 1.0 - smoothstep(0.75, 1.0, alongS);
+        float sm = sx * sy * snagProg;
+        if (sm > snagMask) {
+          snagMask = sm;
+          // Crisp distinct horizontal stretched snag bars (matches Video 1 Row 2 Col 2!)
+          float rungF = qr.y * (145.0 / max(uLegLen, 0.2));
+          float bar = 0.5 + 0.5 * cos(rungF * PI2);
+          snagRung = smoothstep(0.35, 0.72, bar);
+        }
+      }
     }
 
-    // Short, feathery wispy vertical run streaks (matches reference soft-feathered fibrous runs!)
-    float yy = qr.y;
-    float len = yy >= 0.0 ? runUp : runDown;
-    float strandCoord = qr.x / max(r, 1e-4);
-    float strandLenVar = vnoise(vec2(strandCoord * 8.5, seed * 4.3));
-    float fineWarp = vnoise(vec2(strandCoord * 28.0, seed * 11.7));
-    float wobble = (vnoise(vec2(yy / max(r, 1e-4) * 2.0, seed * 9.3)) - 0.5) * r * 0.14;
+    // Feathery silky vertical run streaks extending above & below ruptured holes
+    if (openAmt > 0.45) {
+      float yy = qr.y;
+      float len = yy >= 0.0 ? runUp : runDown;
+      float strandCoord = qr.x / max(r, 1e-4);
+      float strandLenVar = vnoise(vec2(strandCoord * 8.5, seed * 4.3));
+      float fineWarp = vnoise(vec2(strandCoord * 28.0, seed * 11.7));
+      float wobble = (vnoise(vec2(yy / max(r, 1e-4) * 2.0, seed * 9.3)) - 0.5) * r * 0.12;
 
-    float effLen = len * (0.45 + 0.75 * strandLenVar) + r * (stage > 0.45 ? 1.05 : 0.45);
-    float along = abs(yy) / max(effLen, 1e-5);
-    if (along < 1.0) {
-      float lenFade = pow(1.0 - along, 1.15);
-      float width = r * clamp(aspect, 0.48, 1.05) * (stage > 0.45 ? 0.96 : 0.40) * (0.38 + 0.62 * (1.0 - along * 0.78));
-      float wx = abs(qr.x + wobble);
-      float sideFade = 1.0 - smoothstep(width * 0.42, width, wx);
-      float streakMask = mix(0.55, 1.0, smoothstep(0.18, 0.85, fineWarp));
-      float bandM = sideFade * lenFade * streakMask;
-      if (bandM > runMask) {
-        runMask = bandM;
-        float weftFreq = (stage > 0.45 ? 580.0 : 210.0) / max(uLegLen, 0.2);
-        float wf = yy * weftFreq + (fineWarp - 0.5) * 0.3;
-        float weftWave = 0.5 + 0.5 * cos(wf * PI2);
-        runRung = mix(0.28, 0.88, smoothstep(0.22, 0.80, weftWave)) * (0.55 + 0.45 * fineWarp);
-        float bEdge = smoothstep(width * 0.68, width * 0.92, wx) * (1.0 - smoothstep(width * 0.92, width * 1.15, wx));
-        runBorder = max(runBorder, bEdge * lenFade * 0.28);
+      float effLen = len * (0.48 + 0.72 * strandLenVar) + r * 0.95;
+      float along = abs(yy) / max(effLen, 1e-5);
+      if (along < 1.0) {
+        float lenFade = pow(1.0 - along, 1.12);
+        float width = r * clamp(aspect, 0.52, 0.98) * liveWiden * 0.95 * (0.42 + 0.58 * (1.0 - along * 0.72));
+        float wx = abs(qr.x + wobble);
+        float sideFade = 1.0 - smoothstep(width * 0.44, width, wx);
+        float streakMask = mix(0.55, 1.0, smoothstep(0.18, 0.85, fineWarp));
+        float bandM = sideFade * lenFade * streakMask;
+        if (bandM > runMask) {
+          runMask = bandM;
+          float weftFreq = 580.0 / max(uLegLen, 0.2);
+          float wf = yy * weftFreq + (fineWarp - 0.5) * 0.3;
+          float weftWave = 0.5 + 0.5 * cos(wf * PI2);
+          runRung = mix(0.28, 0.88, smoothstep(0.22, 0.80, weftWave)) * (0.55 + 0.45 * fineWarp);
+          float bEdge = smoothstep(width * 0.68, width * 0.92, wx) * (1.0 - smoothstep(width * 0.92, width * 1.15, wx));
+          runBorder = max(runBorder, bEdge * lenFade * 0.26);
+        }
       }
     }
   }
@@ -483,7 +517,7 @@ void main() {
   if (minSdf < 0.04) {
     float aaW = clamp(fwidth(minSdf) * 1.1, 0.00022, 0.0012);
     holeMask = 1.0 - smoothstep(-aaW, aaW, minSdf);
-    float rimW = uLegLen * 0.0042;
+    float rimW = uLegLen * 0.0040;
     rimMask = smoothstep(-aaW, rimW * 0.25, minSdf) * (1.0 - smoothstep(rimW * 0.35, rimW, minSdf));
     innerShadow = smoothstep(-rimW * 0.55, 0.0, minSdf) * (1.0 - smoothstep(0.0, rimW * 0.2, minSdf));
   }
@@ -574,9 +608,11 @@ void main() {
   base = mix(base, min(0.97, uBandOpacity + 0.08), topEdgeLine);
   base = clamp(base + creaseAO * 0.16, 0.0, 0.985);
 
-  // Apply tear runs (clearly visible warm-sheer short vertical fiber streaks + micro-weft) & delicate rolled rims
+  // Apply tear runs (warm-sheer short vertical fiber streaks + micro-weft) & live pre-rupture snag bars
   float ladderFactor = mix(0.14, 0.42, runRung);
   base = mix(base, base * ladderFactor, clamp(runMask * 1.15, 0.0, 1.0) * (1.0 - band));
+  float snagFactor = mix(0.16, 0.88, snagRung);
+  base = mix(base, base * snagFactor, snagMask * (1.0 - band));
   base = clamp(base + runBorder * 0.05 + rimMask * 0.16, 0.0, 0.99);
 
   // Grazing-angle optical thickness (signature sheer stocking 3D contour!)

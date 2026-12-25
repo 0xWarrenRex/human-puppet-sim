@@ -716,11 +716,25 @@ function runTest(kind) {
       return new THREE.Vector3(ax.x + ax.y * y + Math.cos(ang) * rad, y, ax.z + ax.w * y + Math.sin(ang) * rad);
     };
     if (kind === 'tear') {
-      stockings.addHole(samplePt(1, 0.72, Math.PI * 0.45), 1, I.legLen * 0.026, 1.0);
-      stockings.addHole(samplePt(1, 0.56, Math.PI * 0.50), 1, I.legLen * 0.030, 1.0);
-      stockings.addHole(samplePt(1, 0.42, Math.PI * 0.47), 1, I.legLen * 0.020, 1.0);
-      stockings.addHole(samplePt(-1, 0.64, Math.PI * 0.54), -1, I.legLen * 0.024, 1.0);
-      stockings.addHole(samplePt(-1, 0.45, Math.PI * 0.50), -1, I.legLen * 0.027, 1.0);
+      // Connected vertical wale sequence (right leg) + independent tears (left leg) + live snag!
+      stockings.addHole(samplePt(1, 0.69, Math.PI * 0.48), 1, I.legLen * 0.026, 1.0);
+      setTimeout(() => stockings.addHole(samplePt(1, 0.54, Math.PI * 0.49), 1, I.legLen * 0.028, 1.0), 220);
+      setTimeout(() => stockings.addHole(samplePt(1, 0.40, Math.PI * 0.48), 1, I.legLen * 0.020, 1.0), 420);
+      stockings.addHole(samplePt(-1, 0.66, Math.PI * 0.52), -1, I.legLen * 0.022, 0.35); // live pre-rupture snag ladder!
+      stockings.addHole(samplePt(-1, 0.45, Math.PI * 0.50), -1, I.legLen * 0.025, 1.0);
+    } else if (kind === 'tear_pull') {
+      // Mirrors seq_0_9 Row 2 Col 6: existing knee/thigh tears + live sideways cloth pull stretching the hole open!
+      interaction.params.autoTear = false;
+      stockings.addHole(samplePt(-1, 0.72, Math.PI * 0.62), -1, I.legLen * 0.028, 1.0);
+      stockings.addHole(samplePt(-1, 0.54, Math.PI * 0.58), -1, I.legLen * 0.024, 1.0);
+      setTimeout(() => {
+        const y = I.minY + I.legLen * 0.69;
+        const ax = I.axisR;
+        const bindPt = new THREE.Vector3(ax.x + ax.y * y - I.thighR * 1.02, y, ax.z + ax.w * y + I.thighR * 0.14);
+        const norm = new THREE.Vector3(-1, 0, 0.14).normalize();
+        const delta = new THREE.Vector3(-I.legLen * 0.22, -I.legLen * 0.02, I.legLen * 0.01);
+        interaction.startPull(bindPt, norm, -1, delta);
+      }, 350);
     } else if (kind === 'pull') {
       interaction.params.autoTear = false;
       const y = I.minY + I.legLen * 0.72;

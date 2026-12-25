@@ -90,6 +90,7 @@ export class StockingInteraction {
         w2b: pk.worldToBind,
         origin: pk.hit.point.clone(),
         plane: new THREE.Plane().setFromNormalAndCoplanarPoint(camDir.negate(), pk.hit.point),
+        snag: null,
         torn: false,
       };
     } else if (this.mode === 'press') {
@@ -208,6 +209,9 @@ export class StockingInteraction {
   _onUp() {
     if (!this.state || this.state.programmatic) return;
     if (this.state.kind === 'pull') {
+      if (this.state.snag && !this.state.torn) {
+        this.sys.cancelSnag(this.state.snag);
+      }
       this.sys.cloth?.releaseGrab(0);
     }
     if (this.state.kind === 'press') {
@@ -226,16 +230,32 @@ export class StockingInteraction {
     this.sys.runLengthScale = P.runLength;
     this._syncClothParams();
 
-    // Auto-tear check when stretched past tearDistance
+    // Progressive 3-stage pull physics:
+    //   0..55%  -> pure elastic cloth pull (nearby holes stretch live!)
+    //   55..99% -> live vertical snag ladder unravels under increasing strain
+    //   >=100%  -> SNAP! Center breaks & elastically expands outward + cloth recoils
     if (this.state && this.state.kind === 'pull' && !this.state.torn && P.autoTear) {
       const stretch = this.sys.cloth?.getGrabStretch() || 0;
-      if (stretch > this._L * P.tearDistance) {
+      const limit = Math.max(this._L * P.tearDistance, 1e-4);
+      const ratio = stretch / limit;
+
+      if (ratio >= 0.55 && ratio < 1.0) {
+        if (!this.state.snag) {
+          const r = this._L * THREE.MathUtils.randFloat(0.020, 0.032) * P.holeSize;
+          this.state.snag = this.sys.beginSnag(this.state.bind, this.state.side, r);
+        }
+        this.sys.updateSnag(this.state.snag, (ratio - 0.55) / 0.45);
+      } else if (ratio >= 1.0) {
         this.state.torn = true;
-        const r = this._L * THREE.MathUtils.randFloat(0.024, 0.038) * P.holeSize;
-        this.sys.addHole(this.state.bind, this.state.side, r, 1.0);
+        if (this.state.snag) {
+          this.sys.ruptureSnag(this.state.snag);
+        } else if (!this.sys.expandNearbyHole(this.state.bind, this.state.side, 1.15)) {
+          const r = this._L * THREE.MathUtils.randFloat(0.022, 0.034) * P.holeSize;
+          this.sys.addHole(this.state.bind, this.state.side, r, 1.0);
+        }
         this.onTear?.(this.state);
-        // Elastic snap-back when the nylon ruptures!
-        this.sys.cloth?.releaseGrab(0.45);
+        // Elastic recoil snap-back when the taut nylon ruptures!
+        this.sys.cloth?.releaseGrab(0.48);
       }
     }
 
