@@ -110,18 +110,40 @@ function applyStudio(name) {
   groundMat.color.setHex(s.ground);
 }
 
+let waistWorldY = 1.02;
+
 const controls = new OrbitControls(camera, renderer.domElement);
-controls.target.set(0.0, 0.58, 0);
+controls.target.set(0.0, 0.56, 0);
 controls.enableDamping = true;
-controls.minDistance = 0.22;
-controls.maxDistance = 5.5;
+controls.minDistance = 0.24;
+controls.maxDistance = 1.92;
+controls.minPolarAngle = Math.PI * 0.36; // keep camera below waist height
+controls.maxPolarAngle = Math.PI * 0.56; // prevent tilting up to look above the waist
 controls.update();
 
+function clampCameraBelowWaist() {
+  const dist = camera.position.distanceTo(controls.target);
+  const tanHalfFov = Math.tan(THREE.MathUtils.degToRad(camera.fov * 0.5));
+  const maxTargetY = Math.max(0.14, waistWorldY - dist * tanHalfFov * 0.92);
+
+  const prevX = controls.target.x;
+  const prevY = controls.target.y;
+  const prevZ = controls.target.z;
+  controls.target.x = THREE.MathUtils.clamp(prevX, -0.32, 0.32);
+  controls.target.y = THREE.MathUtils.clamp(prevY, 0.06, maxTargetY);
+  controls.target.z = THREE.MathUtils.clamp(prevZ, -0.32, 0.32);
+
+  camera.position.x += controls.target.x - prevX;
+  camera.position.y += controls.target.y - prevY;
+  camera.position.z += controls.target.z - prevZ;
+  camera.position.y = THREE.MathUtils.clamp(camera.position.y, 0.06, waistWorldY);
+}
+
 const VIEWS = [
-  { pos: [0.06, 0.64, 1.55], target: [0.0, 0.56, 0.0] },
-  { pos: [0.22, 0.68, 0.78], target: [0.04, 0.64, 0.0] },
+  { pos: [0.06, 0.60, 1.48], target: [0.0, 0.55, 0.0] },
+  { pos: [0.22, 0.65, 0.78], target: [0.04, 0.62, 0.0] },
   { pos: [0.16, 0.24, 0.78], target: [0.02, 0.16, 0.0] },
-  { pos: [0.0, 0.88, 2.95], target: [0.0, 0.78, 0.0] },
+  { pos: [0.0, 0.52, 1.88], target: [0.0, 0.49, 0.0] },
 ];
 let viewAnim = null;
 function setView(i, instant = false) {
@@ -131,6 +153,7 @@ function setView(i, instant = false) {
   if (instant) {
     camera.position.copy(to.pos);
     controls.target.copy(to.target);
+    clampCameraBelowWaist();
     controls.update();
     return;
   }
@@ -318,6 +341,12 @@ function attachStockingToMesh(meshIdx, preserveCustom = true) {
   });
   wireMesh = stockings._makeSiblingMesh(stockings.mesh.geometry, wireMat, 'StockingWire', 4);
   wireMesh.visible = appState.showWire;
+
+  // Dynamically calibrate camera waist ceiling to the loaded model's true waist height
+  const I = stockings.info;
+  const waistPt = new THREE.Vector3(I.centerX, I.waistY, 0).applyMatrix4(body.matrixWorld);
+  waistWorldY = THREE.MathUtils.clamp(waistPt.y, 0.80, 1.08);
+  clampCameraBelowWaist();
 
   updateStats();
   buildGUI();
@@ -557,7 +586,13 @@ function buildGUI() {
     appState.subdivision = v;
     stockings.setSubdivision(v);
     if (wireMesh) wireMesh.geometry = stockings.mesh.geometry;
-    updateStats();
+    // Dynamically calibrate camera waist ceiling to the loaded model's true waist height
+  const I = stockings.info;
+  const waistPt = new THREE.Vector3(I.centerX, I.waistY, 0).applyMatrix4(body.matrixWorld);
+  waistWorldY = THREE.MathUtils.clamp(waistPt.y, 0.80, 1.08);
+  clampCameraBelowWaist();
+
+  updateStats();
   });
   g0.add(st, 'bandWidth', 0, 0.14, 0.001).name('袜口宽度').onChange(set('bandWidth'));
   g0.add(st, 'bandOpacity', 0.4, 1.0, 0.01).name('袜口厚度').onChange(set('bandOpacity'));
@@ -768,6 +803,7 @@ renderer.setAnimationLoop(() => {
     if (viewAnim.t >= 1) viewAnim = null;
   }
   controls.update();
+  clampCameraBelowWaist();
   if (interaction) interaction.update(dt);
   if (stockings) stockings.update(dt, t, { key, fill, rim, hemi });
   renderer.render(scene, camera);
