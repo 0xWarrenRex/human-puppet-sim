@@ -812,8 +812,7 @@ varying float vStkIsLeg;`
   }
 
   /**
-   * Link two tears on the same vertical knit wale with a silky connecting run
-   * (mirrors continuous vertical tearing in reference video).
+   * Link two tears on the same vertical knit wale with a silky connecting run.
    */
   _linkSameWale(hole) {
     const I = this.info;

@@ -1,6 +1,5 @@
-// Stocking appearance presets & cut styles.
-// Matches the reference Unity plugin parameters (Weave, Tension/Wrinkles, Pearl/Glints, Frost/Sheer)
-// and supports clean runtime extension via registerPreset() / registerType().
+// Stocking appearance presets & cut styles (Weave, Tension/Wrinkles, Pearl/Glints, Frost/Sheer).
+// Supports runtime extension via registerPreset() / registerType().
 
 export const STOCKING_PRESETS = {
   black: {

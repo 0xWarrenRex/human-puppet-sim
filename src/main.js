@@ -655,7 +655,7 @@ function buildGUI() {
 
   // 6. Studio & Display
   const g5 = gui.addFolder('摄影棚与显示');
-  g5.add(st, 'studio', { '蓝灰棚拍 (视频1风)': 'slate', '暗调棚拍 (视频2风)': 'dark' })
+  g5.add(st, 'studio', { '蓝灰棚拍': 'slate', '暗调聚光': 'dark' })
     .name('布光风格')
     .onChange((v) => { appState.studio = v; applyStudio(v); });
   g5.add(st, 'showStocking').name('显示丝袜').onChange((v) => { appState.showStocking = v; stockings.setVisible(v); });
@@ -758,7 +758,7 @@ function runTest(kind) {
       stockings.addHole(samplePt(-1, 0.66, Math.PI * 0.52), -1, I.legLen * 0.022, 0.35); // live pre-rupture snag ladder!
       stockings.addHole(samplePt(-1, 0.45, Math.PI * 0.50), -1, I.legLen * 0.025, 1.0);
     } else if (kind === 'tear_pull') {
-      // Mirrors seq_0_9 Row 2 Col 6: existing knee/thigh tears + live sideways cloth pull stretching the hole open!
+      // Existing knee/thigh tears + live sideways cloth pull stretching the hole open
       interaction.params.autoTear = false;
       stockings.addHole(samplePt(-1, 0.72, Math.PI * 0.62), -1, I.legLen * 0.028, 1.0);
       stockings.addHole(samplePt(-1, 0.54, Math.PI * 0.58), -1, I.legLen * 0.024, 1.0);
@@ -771,12 +771,11 @@ function runTest(kind) {
         interaction.startPull(bindPt, norm, -1, delta);
       }, 350);
     } else if (kind === 'merge') {
-      // Mirrors user's red-box scenario: 3 nearby tears + snag -> pulling again snaps bridges & merges into ONE big clean opening!
+      // Clustered adjacent tears + snag coalescing into a single large taut opening
       stockings.addHole(samplePt(1, 0.72, Math.PI * 0.47), 1, I.legLen * 0.032, 1.0);
       stockings.addHole(samplePt(1, 0.61, Math.PI * 0.43), 1, I.legLen * 0.028, 1.0);
       stockings.addHole(samplePt(1, 0.65, Math.PI * 0.56), 1, I.legLen * 0.025, 1.0);
       stockings.addHole(samplePt(1, 0.66, Math.PI * 0.50), 1, I.legLen * 0.022, 0.35);
-      // Now simulate pulling right in the middle of the cluster -> cascades into ONE big clean taut opening!
       setTimeout(() => {
         stockings.expandNearbyHole(samplePt(1, 0.66, Math.PI * 0.48), 1, 1.3);
       }, 350);

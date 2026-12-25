@@ -26,7 +26,7 @@ export class StockingCloth {
       skinCling: 0.22,       // concave tightness of the peel-off cone (higher = sharper cone)
       returnSpeed: 0.28,     // elastic snap-back stiffness on release
       damping: 0.86,         // recoil velocity damping
-      activeRadius: 0.175,   // compact localized reach (fraction of legLen, matches reference red box!)
+      activeRadius: 0.175,   // compact localized reach (fraction of legLen)
       pinchRadius: 0.016,    // focused fingertip pinch crown
     };
 

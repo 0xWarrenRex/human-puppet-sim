@@ -168,7 +168,7 @@ uniform float uWeaveContrast;
 uniform float uWrinkleStrength;
 uniform float uTensionNormalBoost;
 
-// Pearl sheen & pinpoint micro-glints (matches reference Inspector)
+// Pearl sheen & pinpoint micro-glints
 uniform vec3  uSheenColor;
 uniform float uSpecular;
 uniform float uGloss;
@@ -180,7 +180,7 @@ uniform float uPearlPullEdge;
 uniform float uPearlGlintStrength;
 uniform float uPearlGlintDensity;
 
-// Frost / matte velvety haze (matches reference Inspector)
+// Frost / matte velvety haze
 uniform float uFrostBody;
 uniform float uFrostFoot;
 uniform float uFrostClearAtStretch;
@@ -455,7 +455,7 @@ void main() {
         rimGrad = normalize(qr + vec2(1e-5));
       }
     } else if (openAmt > 0.02) {
-      // Stage 1: Progressive live snag / unraveling horizontal ladder (matches Video 1 t=3.0..3.5s!)
+      // Stage 1: Progressive live snag / unraveling horizontal ladder
       float snagProg = clamp(openAmt / 0.45, 0.0, 1.0);
       float snagLen = (runUp + runDown) * 0.5 * (0.35 + 0.65 * snagProg) + r * (0.8 + 1.8 * snagProg);
       float alongS = abs(qr.y) / max(snagLen, 1e-5);
@@ -467,7 +467,7 @@ void main() {
         float sm = sx * sy * snagProg;
         if (sm > snagMask) {
           snagMask = sm;
-          // Crisp distinct horizontal stretched snag bars (matches Video 1 Row 2 Col 2!)
+          // Crisp horizontal stretched snag bars
           float rungF = qr.y * (145.0 / max(uLegLen, 0.2));
           float bar = 0.5 + 0.5 * cos(rungF * PI2);
           snagRung = smoothstep(0.35, 0.72, bar);
@@ -548,7 +548,7 @@ void main() {
   float normBoost = 1.0 + liveStretch * uTensionNormalBoost * 0.6;
   N = normalize(N + (T * wN.x + B * (wN.y + rib)) * uWeaveNormalStr * 0.32 * normBoost);
 
-  // Ankle compression folds (matches reference video 1 foot/ankle closeup!)
+  // Ankle compression folds
   float creaseAO = 0.0;
   if (ankleMask > 0.01) {
     vec4 wr = sampleCyl(uWrinkleMap, dir, u1, u2, 2.0, p.y * 14.0);
@@ -593,7 +593,7 @@ void main() {
   float totalStretch = clamp(vStretch * uStretchFade + liveStretch * 0.78 + vLift * 0.22 + vPress * 0.14, 0.0, 0.90);
   float base = uDenier * (1.0 - totalStretch * 0.68);
 
-  // Weave micro-contrast & pore opening under high pull stretch (v2_pull1.png!)
+  // Weave micro-contrast & pore opening under high pull stretch
   float poreOpen = clamp(liveStretch * 0.62 + vLift * 0.42, 0.0, 0.78);
   float knitMod = mix(1.0 - uWeaveContrast * 2.5, 1.0 + uWeaveContrast * 2.2, yarnH);
   float openMesh = smoothstep(poreOpen * 0.52, poreOpen * 0.52 + 0.46, yarnH);
@@ -624,7 +624,7 @@ void main() {
     alpha *= mix(1.0, airThin, clamp(vLift * 3.0, 0.0, 0.88));
   }
 
-  // Frost boundary rim (crisp dense silhouette contour, matches reference Frost Boundary)
+  // Frost boundary rim (crisp dense silhouette contour)
   float boundary = pow(clamp(1.0 - nv / 0.26, 0.0, 1.0), 1.85) * uFrostBoundary;
   alpha = clamp(alpha + boundary * 0.26 * (1.0 - holeMask), 0.0, 0.988);
 
@@ -705,7 +705,7 @@ void main() {
     float s0 = pow(0.5, lod0);
     float s1 = s0 * 0.5;
 
-    // Glints concentrate delicately toward curved grazing edges (matches white_closeup & tear_closeup!)
+    // Glints concentrate delicately toward curved grazing edges
     float dens = clamp(uPearlGlintDensity * (0.42 + 1.55 * pow(1.0 - nv, 1.7)), 0.0, 0.52);
     vec2 uvUse = dir.x >= 0.0 ? gUV : gUV2;
     float gl0 = evalGlintOctave(uvUse * s0, N, T, B, V, L1, L3, dens);
