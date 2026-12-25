@@ -247,9 +247,10 @@ export class StockingInteraction {
         this.sys.updateSnag(this.state.snag, (ratio - 0.55) / 0.45);
       } else if (ratio >= 1.0) {
         this.state.torn = true;
+        // If pulling near existing torn hole(s), snap their fragile membranes and merge/enlarge into a big opening!
         if (this.state.snag) {
           this.sys.ruptureSnag(this.state.snag);
-        } else if (!this.sys.expandNearbyHole(this.state.bind, this.state.side, 1.15)) {
+        } else if (!this.sys.expandNearbyHole(this.state.bind, this.state.side, 1.25)) {
           const r = this._L * THREE.MathUtils.randFloat(0.022, 0.034) * P.holeSize;
           this.sys.addHole(this.state.bind, this.state.side, r, 1.0);
         }

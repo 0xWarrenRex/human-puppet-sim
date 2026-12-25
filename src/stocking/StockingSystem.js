@@ -706,6 +706,112 @@ varying float vStkIsLeg;`
   }
 
   /**
+   * Compute cylindrical surface delta (arcX, dy, dist) between two bind-space points on a leg.
+   */
+  _legDelta(a, b, side) {
+    const I = this.info;
+    const ax = side >= 0 ? I.axisL : I.axisR;
+    const angA = Math.atan2(a.z - (ax.z + ax.w * a.y), a.x - (ax.x + ax.y * a.y));
+    const angB = Math.atan2(b.z - (ax.z + ax.w * b.y), b.x - (ax.x + ax.y * b.y));
+    let da = angB - angA;
+    da = ((da + Math.PI) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2) - Math.PI;
+    const rA = Math.hypot(a.x - (ax.x + ax.y * a.y), a.z - (ax.z + ax.w * a.y));
+    const rB = Math.hypot(b.x - (ax.x + ax.y * b.y), b.z - (ax.z + ax.w * b.y));
+    const arcX = da * ((rA + rB) * 0.5);
+    const dy = b.y - a.y;
+    return { arcX, dy, dist: Math.hypot(arcX, dy), angA, angB, da, rMid: (rA + rB) * 0.5 };
+  }
+
+  /**
+   * Coalesce nearby holes whose separating nylon bridge is too thin to survive hoop tension!
+   * Cascades iteratively so clusters of 3–4 adjacent holes snap their thin membranes and merge
+   * smoothly into ONE larger, taut elastic opening (also absorbing trapped snag ladders inside).
+   */
+  _coalesceHoles(seedHole) {
+    if (!seedHole || !seedHole.ruptured) return seedHole;
+    const I = this.info;
+    const s = seedHole.side >= 0 ? 1 : -1;
+    const ax = s >= 0 ? I.axisL : I.axisR;
+    const maxMergedR = I.legLen * 0.165;
+    let cur = seedHole;
+    let mergedAny = true;
+
+    while (mergedAny) {
+      mergedAny = false;
+      for (let i = this.holes.length - 1; i >= 0; i--) {
+        const other = this.holes[i];
+        if (other === cur) continue;
+        if ((other.side >= 0 ? 1 : -1) !== s) continue;
+
+        const d = this._legDelta(cur.center, other.center, s);
+
+        // Absorb un-ruptured snag ladders that fall right inside or adjacent to the expanding big tear
+        if (!other.ruptured) {
+          if (Math.abs(d.arcX) < cur.r * 1.45 && Math.abs(d.dy) < cur.r * 2.1 + other.up) {
+            cur.upMax = Math.max(cur.upMax, Math.max(0, d.dy) + other.up * 0.55);
+            cur.downMax = Math.max(cur.downMax, Math.max(0, -d.dy) + other.down * 0.55);
+            this.holes.splice(i, 1);
+            mergedAny = true;
+          }
+          continue;
+        }
+
+        // Ruptured-to-ruptured bridge rupture threshold:
+        // Thin nylon bridge (< ~0.68 * max(rA, rB)) snaps under circumferential tension!
+        const rA = cur.r, rB = other.r;
+        const bridgeLimit = (rA + rB) * 1.38 + Math.min(rA, rB) * 0.25;
+        if (d.dist < bridgeLimit) {
+          const wA = rA * rA, wB = rB * rB;
+          const tB = wB / Math.max(wA + wB, 1e-8);
+
+          // New merged center along the cylindrical leg surface
+          const newY = cur.center.y + d.dy * tB;
+          const newAng = d.angA + d.da * tB;
+          const newX = ax.x + ax.y * newY + Math.cos(newAng) * d.rMid;
+          const newZ = ax.z + ax.w * newY + Math.sin(newAng) * d.rMid;
+          cur.center.set(newX, newY, newZ);
+
+          // Merged taut opening spans both holes cleanly with elastic expansion
+          const areaR = Math.sqrt(rA * rA + rB * rB) * 1.06;
+          const spanR = (d.dist + rA + rB) * 0.48;
+          const prevR = Math.max(rA, rB);
+          cur.r = Math.min(maxMergedR, Math.max(areaR, spanR));
+
+          // Orient aspect ratio & tilt gently along the axis connecting the two merged holes
+          const pairRatio = Math.abs(d.arcX) / Math.max(Math.abs(d.dy), 1e-4);
+          const targetAspect = THREE.MathUtils.clamp(0.58 + pairRatio * 0.34, 0.52, 1.18);
+          cur.aspect = THREE.MathUtils.lerp((cur.aspect * wA + other.aspect * wB) / (wA + wB), targetAspect, 0.55);
+          const mergeTilt = Math.atan2(d.arcX, Math.abs(d.dy) + 1e-4) * (d.dy >= 0 ? -0.35 : 0.35);
+          cur.tilt = THREE.MathUtils.clamp(THREE.MathUtils.lerp(cur.tilt, mergeTilt, 0.5), -0.32, 0.32);
+
+          // Preserve vertical feathered runs from both holes
+          cur.upMax = Math.max(cur.upMax, other.upMax + Math.max(0, d.dy * 0.35));
+          cur.downMax = Math.max(cur.downMax, other.downMax + Math.max(0, -d.dy * 0.35));
+          cur.up = Math.max(cur.up, other.up * 0.7);
+          cur.down = Math.max(cur.down, other.down * 0.7);
+          cur.speed = Math.max(cur.speed, I.legLen * 0.24);
+
+          // Large merged openings stay clean (drop noisy multi-dots; keep at most 0 or 1 subtle edge dot)
+          if (cur.r > I.legLen * 0.055) {
+            cur.satMode = Math.random() < 0.72 ? 0 : 1;
+            cur.satOpen = cur.satMode ? 0.99 : 0;
+          }
+
+          // Smooth elastic pop-open kick from the pre-merge size to the new combined big opening!
+          const preRatio = THREE.MathUtils.clamp(prevR / Math.max(cur.r, 1e-5), 0.55, 0.90);
+          cur.openPos = 0.45 + 0.55 * preRatio;
+          cur.openVel = Math.max(cur.openVel, 4.4);
+
+          this.holes.splice(i, 1);
+          mergedAny = true;
+          break; // restart pass with newly enlarged `cur` to cascade into any 3rd/4th touching holes!
+        }
+      }
+    }
+    return cur;
+  }
+
+  /**
    * Link two tears on the same vertical knit wale with a silky connecting run
    * (mirrors continuous vertical tearing in reference video).
    */
@@ -778,63 +884,68 @@ varying float vStkIsLeg;`
     this._writeHoles();
   }
 
-  /** Snap a snag open from its center with taut elastic outward overshoot! */
+  /** Snap a snag open from its center with taut elastic outward overshoot + bridge coalescence! */
   ruptureSnag(hole) {
-    if (!hole || hole.ruptured) return;
+    if (!hole || hole.ruptured) return hole;
     hole.ruptured = true;
     hole.openPos = 0.48;   // starts at tiny pinpoint center
     hole.openVel = 6.2;    // rapid elastic snap outward (overshoots ~1.09 then settles at 1.0!)
     hole.satOpen = 0;
     hole.speed = Math.max(hole.speed, this.info.legLen * 0.28);
-    this._linkSameWale(hole);
+    const finalHole = this._coalesceHoles(hole);
+    this._linkSameWale(finalHole);
     this._writeHoles();
+    return finalHole;
   }
 
   /** Cancel a very faint snag if user released gently before fibers permanently slipped. */
-  cancelSnag(hole) {
+  cancelSnag(hole, forceRemove = false) {
     if (!hole || hole.ruptured) return;
-    if (hole.openPos < 0.16) {
+    if (forceRemove || hole.openPos < 0.16) {
       const idx = this.holes.indexOf(hole);
       if (idx >= 0) this.holes.splice(idx, 1);
       this._writeHoles();
     }
   }
 
-  /** Create a tear directly (snaps open from center with elastic spring expansion!). */
+  /** Create a tear directly (snaps open from center with elastic expansion & merges adjacent bridges!). */
   addHole(center, side, radius, stage = 1.0) {
     const hole = this.beginSnag(center, side, radius);
     if (stage > 0.5) {
-      this.ruptureSnag(hole);
+      return this.ruptureSnag(hole);
     } else {
       this.updateSnag(hole, 0.75);
+      return hole;
     }
-    return hole;
   }
 
-  /** Expand / pop open a nearby tear or snag when pulled or dragged over again. */
+  /** Expand / pop open a nearby tear or snag when pulled or dragged over again, merging adjacent holes! */
   expandNearbyHole(center, side, boost = 1.0) {
     const I = this.info;
     const s = side >= 0 ? 1 : -1;
     const ls = this.runLengthScale ?? 1.0;
+    let best = null, bestD = Infinity;
     for (let i = this.holes.length - 1; i >= 0; i--) {
       const h = this.holes[i];
       if ((h.side >= 0 ? 1 : -1) !== s) continue;
-      if (h.center.distanceTo(center) < Math.max(h.r * 2.2, I.legLen * 0.045)) {
-        if (!h.ruptured) {
-          this.ruptureSnag(h);
-        } else {
-          h.r = Math.min(I.legLen * 0.062, h.r * (1.0 + 0.18 * boost));
-          h.openVel += 2.6 * boost; // fresh elastic kick outward!
-          h.upMax = Math.min(I.legLen * 0.16 * ls, h.upMax + I.legLen * 0.022 * boost * ls);
-          h.downMax = Math.min(I.legLen * 0.18 * ls, h.downMax + I.legLen * 0.025 * boost * ls);
-          h.speed = Math.max(h.speed, I.legLen * 0.22);
-          this._linkSameWale(h);
-          this._writeHoles();
-        }
-        return true;
-      }
+      const d = this._legDelta(center, h.center, s).dist;
+      const reach = Math.max(h.r * 2.1, I.legLen * 0.048);
+      if (d < reach && d < bestD) { best = h; bestD = d; }
     }
-    return false;
+    if (!best) return false;
+    if (!best.ruptured) {
+      this.ruptureSnag(best);
+    } else {
+      best.r = Math.min(I.legLen * 0.165, best.r * (1.0 + 0.22 * boost));
+      best.openVel = Math.max(best.openVel, 3.4 * boost); // fresh elastic kick outward!
+      best.upMax = Math.min(I.legLen * 0.18 * ls, best.upMax + I.legLen * 0.022 * boost * ls);
+      best.downMax = Math.min(I.legLen * 0.20 * ls, best.downMax + I.legLen * 0.025 * boost * ls);
+      best.speed = Math.max(best.speed, I.legLen * 0.24);
+      const merged = this._coalesceHoles(best);
+      this._linkSameWale(merged);
+      this._writeHoles();
+    }
+    return true;
   }
 
   clearHoles() {

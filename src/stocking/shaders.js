@@ -369,7 +369,7 @@ void main() {
     float seed = hd.x;
     float openAmt = hm.x;           // <=0.45: pre-rupture snag progress; >0.45: elastic hole opening (0.45..1.55 with overshoot!)
     float tilt = hm.y;
-    float aspect = clamp(hm.z, 0.48, 1.05);
+    float aspect = clamp(hm.z, 0.45, 1.25);
     // hm.w encodes: floor(hm.w) = mode (0..3), fract(hm.w) = delayed satellite opening (0..1)
     float satMode = floor(hm.w);
     float satOpen = fract(hm.w);
@@ -396,7 +396,7 @@ void main() {
       );
 
       float rx = aspect;
-      float ry = clamp(1.0 / sqrt(rx), 0.96, 1.44);
+      float ry = clamp(1.0 / sqrt(rx), 0.85, 1.44);
       vec2 qn = qw / vec2(rx, ry);
 
       // Gentle smooth organic contour variation (NO lumpy polygons!)
@@ -450,17 +450,10 @@ void main() {
       }
 
       float prevMin = minSdf;
-      minSdf = smin(minSdf, sdf, max(rr * 0.12, 0.0015));
+      minSdf = smin(minSdf, sdf, max(rr * 0.22, 0.0028));
       if (sdf < prevMin) {
         rimGrad = normalize(qr + vec2(1e-5));
       }
-
-      // Delicate stray taut horizontal threads bridging the pinched top/bottom corners
-      float tf = qr.y / max(rr, 1e-5) * 24.0;
-      float thHash = hash12(vec2(floor(tf), seed * 3.1));
-      float thLine = (1.0 - smoothstep(0.04, 0.13, abs(fract(tf) - 0.5))) * step(0.76, thHash);
-      float nearRim = smoothstep(-rr * 0.20, 0.0, sdf) * (1.0 - smoothstep(0.0, rr * 0.04, sdf));
-      bridgeThread = max(bridgeThread, thLine * nearRim);
     } else if (openAmt > 0.02) {
       // Stage 1: Progressive live snag / unraveling horizontal ladder (matches Video 1 t=3.0..3.5s!)
       float snagProg = clamp(openAmt / 0.45, 0.0, 1.0);
@@ -513,13 +506,19 @@ void main() {
     }
   }
 
-  // Evaluate crisp consistent physical-width hole cutout & silky rolled rim from global minSdf
+  // Evaluate crisp consistent physical-width hole cutout, silky rolled rim, & perimeter micro-fibers from global minSdf
   if (minSdf < 0.04) {
     float aaW = clamp(fwidth(minSdf) * 1.1, 0.00022, 0.0012);
     holeMask = 1.0 - smoothstep(-aaW, aaW, minSdf);
     float rimW = uLegLen * 0.0040;
     rimMask = smoothstep(-aaW, rimW * 0.25, minSdf) * (1.0 - smoothstep(rimW * 0.35, rimW, minSdf));
     innerShadow = smoothstep(-rimW * 0.55, 0.0, minSdf) * (1.0 - smoothstep(0.0, rimW * 0.2, minSdf));
+    // Micro stray fibers ONLY right along the true outer rim (never floating inside merged openings!)
+    float tf = p.y * (420.0 / max(uLegLen, 0.2));
+    float thHash = hash12(vec2(floor(tf), side * 13.7));
+    float thLine = (1.0 - smoothstep(0.05, 0.16, abs(fract(tf) - 0.5))) * step(0.78, thHash);
+    float edgeBand = smoothstep(-rimW * 0.85, 0.0, minSdf) * (1.0 - smoothstep(0.0, rimW * 0.18, minSdf));
+    bridgeThread = thLine * edgeBand;
   }
 
   // ---------------- surface normal, tangent frame, knit weave & wrinkles ----------------

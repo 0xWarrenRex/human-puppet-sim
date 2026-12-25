@@ -770,6 +770,16 @@ function runTest(kind) {
         const delta = new THREE.Vector3(-I.legLen * 0.22, -I.legLen * 0.02, I.legLen * 0.01);
         interaction.startPull(bindPt, norm, -1, delta);
       }, 350);
+    } else if (kind === 'merge') {
+      // Mirrors user's red-box scenario: 3 nearby tears + snag -> pulling again snaps bridges & merges into ONE big clean opening!
+      stockings.addHole(samplePt(1, 0.72, Math.PI * 0.47), 1, I.legLen * 0.032, 1.0);
+      stockings.addHole(samplePt(1, 0.61, Math.PI * 0.43), 1, I.legLen * 0.028, 1.0);
+      stockings.addHole(samplePt(1, 0.65, Math.PI * 0.56), 1, I.legLen * 0.025, 1.0);
+      stockings.addHole(samplePt(1, 0.66, Math.PI * 0.50), 1, I.legLen * 0.022, 0.35);
+      // Now simulate pulling right in the middle of the cluster -> cascades into ONE big clean taut opening!
+      setTimeout(() => {
+        stockings.expandNearbyHole(samplePt(1, 0.66, Math.PI * 0.48), 1, 1.3);
+      }, 350);
     } else if (kind === 'pull') {
       interaction.params.autoTear = false;
       const y = I.minY + I.legLen * 0.72;
