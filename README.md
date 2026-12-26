@@ -1,30 +1,57 @@
 # Stocking Sim
 
-Real-time sheer nylon stocking shader, 100-style procedural hosiery catalog, localized elastic cloth pull simulation, and progressive tear plugin for Three.js humanoids.
+Three.js 实时丝袜材质与布料交互插件，内置 100 款样式。拖动布面，观察织纹拉伸、勾丝、破口扩张和断口回缩。
 
-**[中文说明](#中文说明) · [English](#english)**
+Real-time hosiery for Three.js. Explore 100 procedural styles, stretch the knit and follow a snag through to a full break.
 
----
+**[中文说明](#中文说明) · [English](#english) · [插件集成](#插件集成示例) · [Plugin usage](#plugin-usage)**
+
+| 黑丝侧拉 · Pull | 白丝透光 · Sheer knit | 膝后静态 · At rest |
+| :---: | :---: | :---: |
+| ![黑丝在大腿外侧拉伸](docs/images/peel.jpg) | ![白丝拉起后透光](docs/images/white-pull.jpg) | ![膝后默认关闭附加褶皱](docs/images/knee.jpg) |
+| **勾丝 · Snag** | **撕裂 · Tear** | **分离回缩 · Recoil** |
+| ![受力后出现纵向抽丝](docs/images/snag.jpg) | ![沿同列扩展的破口](docs/images/tear.jpg) | ![上下两段向各自方向收缩](docs/images/separation.jpg) |
+
+[查看断开后的背面 · Rear view](docs/images/separation-back.jpg) · [打开样式库全图 · Style gallery](docs/images/gallery.jpg)
 
 ## 中文说明
 
-基于 **Three.js** 的可复用实时丝袜材质与布料交互插件及演示场景，内置 **100 款精选丝袜样式库**（10 大时尚分类），支持绑骨人物（`SkinnedMesh`）与无骨骼静态网格（`Mesh`）。
+### 快速启动
 
-### 试用拉伸与抽丝
+建议使用 Node.js 22、npm 和支持 WebGL 2 的桌面浏览器。进入仓库根目录运行下列命令，打开终端显示的本地地址。
 
-打开演示后选择 #01 经典雾面黑丝或 #06 经典丝光白丝。按 `F` 隐藏面板，再按一次恢复。
+```bash
+npm ci
+npm run dev
+```
 
-- 在腿的外侧水平拖动，观察抓点附近的透光、褶皱和回弹。
-- 按住 `Shift` 再从腿的正面开始拖动，可向镜头方向提拉。达到阈值的 55% 后开始勾丝。轻微勾丝松手会消退，较深的勾丝会保留。
-- 默认撕裂距离为腿长的 24.5%。达到阈值后主破口回缩张开。沿同列有足够空间时，约 110 毫秒后会再出现一个独立狭长破口。把「抽丝裂口长度」调到 0.6 以下可关闭这次延迟破裂。按 `R` 清除损伤。
-- 撕裂使用绑定空间的着色器遮罩和抽丝数据，布面形变由局部网格求解。破洞没有切断底层网格拓扑。内置模型单独做了肤色和粗糙度校准，上传模型沿用其原材质。
+| 任务 | 命令 | 结果 |
+| --- | --- | --- |
+| 离线体验 | `npm run portable` | 双击 `dist/stocking-sim.html` 即可使用，内含默认模型和 Draco 解码器 |
+| 部署网站 | `npm run build` | 将整个 `dist/` 放到静态服务器，或用 `npm run preview` 在本地预览 |
+| 回归测试 | `npm test` | 验证回弹、穿模约束、撕裂、断口隔离、重置和预设默认值 |
 
-运行 `npm ci` 后，`npm test` 检查回弹、破裂、接缝、合并和复原。`npm run portable` 生成可直接打开的 `dist/stocking-sim.html`，内含默认 GLB 和 Draco 解码器。
+离线文件更新后，请重新打开或刷新已有页面。右上角显示当前版本号。若看不到界面，按 `F` 退出净屏。
+
+### 从轻拉到完全断开
+
+1. **看透光和回弹**　按 `G` 选择 `#01` 经典雾面黑丝或 `#06` 经典丝光白丝。按 `1`，从大腿外侧轻轻向外拖动，松开后观察布料贴回腿面。
+2. **看勾丝和破口**　先按住 `Shift`，再从正面拖动。默认撕裂距离为腿长的 24.5%，达到该距离的 55% 时开始勾丝。继续拉到阈值，主破口张开。空间足够时，同一针列约 110 毫秒后出现第二道窄口。将「抽丝裂口长度」调到 0.6 以下可关闭第二道破口。
+3. **检查彻底断开**　按 `2`，在膝盖附近反复点击同一破口。破口足够大时，上段朝袜口、下段朝脚踝收缩。拖动空白处转到背面，按 `W` 查看断口，再按 `1` 分别拉动两段。按 `R` 恢复整片布面。
+4. **调整膝后质感**　打开右侧「编织与褶皱 → 膝后褶皱」。所有内置款式默认设为 0，切换款式时恢复默认值。脚踝、拉扯和按压褶皱独立调节。
+
+![样式库的蕾丝筛选与右侧参数面板](docs/images/gallery.jpg)
+
+### 模拟范围
+
+- 小洞由绑定空间的着色器遮罩表现，局部布料网格负责形变。侧拉和回弹时，极坐标碰撞与局部皮肤切平面共同限制布面位置。
+- 足部以上、裆部以下的破口按局部腿围与破口尺寸判断是否环断。断开后，上下边缘分别用约 0.32 秒和 0.39 秒回缩，断口不再传递拉力。回缩结束后移除缺口内的绘制索引，原人物网格可恢复。
+- 内置模型单独校准了肤色与粗糙度。自定义模型沿用原材质，建议优先使用资源内嵌的 GLB。若自动识别有误，请在「模型与穿袜目标」中手动选择身体网格，并检查正反面和膝踝贴合。
 
 ### 核心特性
 
 - **100 款精选丝袜样式库（10 大分类 × 10 款）**
-  - 内置可视化侧边样式画廊（支持关键词实时检索、分类筛选、色卡/织纹缩略图预览、随机切换与快捷键 `[` / `]` 翻款），所有款式均由 GPU 程序化实时渲染，无需外部贴图：
+  - 内置可视化侧边样式画廊（支持关键词实时检索、分类筛选、色卡/织纹缩略图预览、随机切换与快捷键 `[` / `]` 翻款），所有款式均由 GPU 程序化实时渲染，无需外部贴图。
 
   | 编号范围 | 分类 | 代表款式 |
   | --- | --- | --- |
@@ -35,23 +62,23 @@ Real-time sheer nylon stocking shader, 100-style procedural hosiery catalog, loc
   | `#41 – #50` | **复古后缝** | 1950s 经典后缝线、法式古巴跟+后缝（黑/肉黑）、绯红/鎏金后缝、波点串珠后缝、蕾丝古巴跟、外侧燕尾竖条 |
   | `#51 – #60` | **提花波点** | 法式微波点/复古大波点/瑞士白波点、黑/红/粉爱心提花、显瘦竖条纹、英伦菱格、人字鱼骨纹、法式千鸟格 |
   | `#61 – #70` | **假吊带拼接** | 单带/双带/纯白/黑红/渔网假吊带连裤袜、黑/炭灰/横条纹上下拼接假过膝（长度滑杆实时调节拼接线）、交叉绑带 |
-  | `#71 – #80` | **渐变幻彩** | 墨黑烟灰、奶白樱粉、暗黑酒红、魅紫午夜、青碧人鱼、日落珊瑚渐变；极光贝母、黑曜极光、赛博镭射、人鱼姬偏光 |
+  | `#71 – #80` | **渐变幻彩** | 墨黑烟灰、奶白樱粉、暗黑酒红、魅紫午夜、青碧人鱼、日落珊瑚渐变，极光贝母、黑曜极光、赛博镭射、人鱼姬偏光 |
   | `#81 – #90` | **学院JK针织** | JK 双杠/三杠过膝与及膝袜（黑/白/藏青/黑红）、烟灰竖坑条、立体麻花针织（奶油白/炭灰/燕麦）、黑白/粉白横条纹 |
   | `#91 – #100` | **星钻礼服彩丝** | 满钻水钻黑丝/红毯肉丝、星空银星/鎏金星芒、勃艮第/祖母绿/克莱因宝蓝彩丝、鱼嘴露趾（肉/黑）、九分无袜头踩脚丝 |
 
 - **法线焊接自适应 PN-Triangle 曲面细分（`tessellatePN`）**
   - 仅对腿部与胯部网格进行三次曲面细分（自动按原始面数预算安全倍率，默认约 5 万面），在保持上半身低面数的同时消除腿部轮廓折角与 UV 接缝裂口。
 - **物理光学丝袜着色器与程序化织纹引擎**
-  - **程序化硬件 Mipmap 编织贴图**：512×512 无缝互锁针织法线与孔隙贴图，双分支柱面采样消除 `-π/+π` 接缝；拉扯拉伸时织孔动态撑开变透。
-  - **雾面与透肤（Frost & Beer-Lambert）**：正面自然透出暖肤色、边缘随视角平滑变浓；支持腿部/足部独立雾面覆盖、拉伸清除雾面以及边缘轮廓浓度控制。
-  - **珠光与微闪点（Pearl & Glints）**：各向异性纤维丝光（Kajiya-Kay）+ 定向背光轮廓散射 + LOD 锁定像素级微闪点 + 水钻折射星芒与极光薄膜干涉偏光。
-  - **16 种织纹 × 6 种袜口/拼接 × 5 种缝线 × 3 种足部剪裁**：支持自由混搭渔网、蜂巢、波点、花瓣蕾丝、麻花针织、古巴跟、假吊带、鱼嘴露趾与无级长度调节。
+  - **程序化硬件 Mipmap 编织贴图**  512×512 无缝互锁针织法线与孔隙贴图，双分支柱面采样消除 `-π/+π` 接缝，拉扯拉伸时织孔动态撑开变透。
+  - **雾面与透肤（Frost & Beer-Lambert）**  正面自然透出暖肤色、边缘随视角平滑变浓，支持腿部/足部独立雾面覆盖、拉伸清除雾面以及边缘轮廓浓度控制。
+  - **珠光与微闪点（Pearl & Glints）**  各向异性纤维丝光（Kajiya-Kay）+ 定向背光轮廓散射 + LOD 锁定像素级微闪点 + 水钻折射星芒与极光薄膜干涉偏光。
+  - **16 种织纹 × 6 种袜口/拼接 × 5 种缝线 × 3 种足部剪裁**  支持自由混搭渔网、蜂巢、波点、花瓣蕾丝、麻花针织、古巴跟、假吊带、鱼嘴露趾与无级长度调节。
 - **局部弹性布料拉扯（`StockingCloth`）**
   - 测地线内凹悬链线弹性膜 + XPBD 局部松弛 + O(1) 极坐标腿面碰撞，严格局部化受力（不连带拉动对侧、膝盖小腿或袜口）。
   - `BackSide` + `FrontSide` 两遍双面半透明渲染，松手后弹性回弹贴肤。
 - **连续弹性撕裂与大孔洞合并**
-  - **三阶段连续拉扯**：0%–55% 弹性拉扯无损回弹；55%–99% 实时浮现横向勾丝条纹（预撕裂）；≥100% 从中心弹射向外崩开（阻尼过冲弹簧 + 随机错峰伴生小洞）。
-  - **贴洞撑大与薄桥级联合并**：在已有破洞边缘拉扯时，破洞随局部张力实时拉宽；相邻多个破洞间丝膜变窄并再次受拉时，自动崩断隔膜级联合并为更大的光顺紧绷大孔洞。
+  - **三阶段连续拉扯**  0%–55% 弹性拉扯无损回弹，55%–99% 沿针列逐渐出现勾丝（预撕裂），≥100% 从中心弹射向外崩开（阻尼过冲弹簧 + 同列错峰破口）。
+  - **贴洞撑大与薄桥级联合并**  在已有破洞边缘拉扯时，破洞随局部张力实时拉宽，相邻多个破洞间丝膜变窄并再次受拉时，自动崩断隔膜级联合并为更大的光顺紧绷大孔洞。
 - **自定义人物模型上传 & 腿部自动识别**
   - 支持点击上传或直接拖拽本地 **`.glb / .gltf / .vrm / .fbx / .obj`** 模型（内置离线 Draco 与 Meshopt 解码器）。
   - 兼容主流骨骼命名（Blender / Rigify / Auto-Rig Pro / Mixamo / VRM / Unity / UE / MMD），无骨骼模型自动启用几何裆部间隙与腿部包络识别，并支持一键切换目标网格与 180° 转身。
@@ -68,26 +95,15 @@ Real-time sheer nylon stocking shader, 100-style procedural hosiery catalog, loc
 | `G` | 打开 / 关闭 **100 款丝袜样式库** 侧边画廊（`Esc` 关闭） |
 | `[` / `]` | 切换到上一款 / 下一款丝袜样式 |
 | `1` / `2` / `3` | 切换 拉扯 / 撕破 / 按压 模式 |
-| `R` | 清除所有破洞与勾丝 |
+| `Shift` + 左键拖动 | 在拉扯模式向镜头提拉 |
+| `F` | 切换净屏，适合截图和录屏 |
+| `R` | 清除勾丝、破洞和断口，恢复网格 |
 | `W` | 开关实时形变线框叠加 |
 | `H` | 显示 / 隐藏左上角操作提示 |
 
-### 快速启动
-
-```bash
-npm install
-npm run dev
-```
-
-生产环境构建：
-
-```bash
-npm run build
-```
-
 ### 插件集成示例
 
-核心插件位于 `src/stocking/`，无外部贴图依赖，可直接复用到任意 Three.js 项目：
+将插件接入现有 Three.js 场景时，先把身体网格 `bodyMesh` 加入场景。示例复用已有的相机、渲染器和轨道控制器。
 
 ```js
 import {
@@ -96,11 +112,11 @@ import {
   STOCKING_CATALOG,
   STYLE_CATEGORIES,
   registerPreset,
-  registerType,
 } from './src/stocking/index.js';
 
 const stockings = new StockingSystem(bodyMesh, {
   preset: 'lace_top_black', // 支持全部 100 款内置样式 ID（如 'black' | 'fishnet_medium_black' | 'faux_garter_black' 等）
+  keepCut: true,
   type: 'thighHigh',        // 'thighHigh' | 'pantyhose'
   length: 0.85,             // 0（小腿）-> 1（大腿根），同时控制假吊带/假过膝高度
   subdivision: 'auto',      // 'auto' | 1..4
@@ -123,10 +139,12 @@ registerPreset('custom_ruby_lace', {
   bandWidth: 0.115,
 });
 
-// 渲染循环中更新
+// 在渲染循环中调用，dt 和 elapsed 均以秒为单位
 interaction.update(dt);
-stockings.update(dt, elapsed, { key, fill, rim, hemi });
+stockings.update(dt, elapsed);
 ```
+
+用 `stockings.setParams({ kneeWrinkle: 0 })` 调整膝后褶皱。传入 `keepCut: true` 可保留初始化时指定的袜型和长度。卸载前依次调用 `interaction.dispose()` 和 `stockings.dispose()`。
 
 ### 目录结构
 
@@ -148,39 +166,66 @@ stockings.update(dt, elapsed, { key, fill, rim, hemi });
 ├── public/
 │   ├── draco/                    # 离线 Draco 解码器
 │   └── models/                   # 默认演示模型
+├── docs/images/                  # 演示截图
+├── tests/nylon.test.js           # 布料与材质回归测试
 └── scripts/
+    ├── portable.mjs              # 单文件离线打包
     ├── sanitize-check.ps1        # Windows 隐私与脱敏校验脚本
     └── sanitize-check.sh         # macOS / Linux 隐私与脱敏校验脚本
 ```
 
 ### 发布前脱敏校验
 
+先运行 `npm run portable`，将准备提交的文件加入 Git 暂存区，再按平台运行检查。确认源码、截图和离线包均不含本机路径或个人信息。
+
 ```powershell
 # Windows (PowerShell)
-powershell -ExecutionPolicy Bypass -File .\scripts\sanitize-check.ps1
+powershell -ExecutionPolicy Bypass -File .\scripts\sanitize-check.ps1 -BinaryPath .\dist\stocking-sim.html
 ```
 
 ```bash
 # macOS / Linux
-./scripts/sanitize-check.sh
+bash scripts/sanitize-check.sh dist/stocking-sim.html
 ```
 
 ---
 
 ## English
 
-A reusable **Three.js** plugin and interactive demo for photorealistic sheer nylon stocking shading, a **100-style procedural hosiery catalog** across 10 categories, localized elastic cloth deformation, and progressive elastic tearing on humanoid meshes (`SkinnedMesh` or static `Mesh`).
+### Quick Start
 
-### Inspecting the fabric
+Use Node.js 22, npm and a desktop browser with WebGL 2. Run these commands from the project root and open the local URL printed by Vite.
 
-Use #01 or #06. Drag from the side to stretch, or hold `Shift` before dragging to lift toward the camera. Press `F` for a clean view and `R` to reset damage. The default tear threshold is 24.5% of leg length. A hard pull can open a second, narrower tear along the same wale after about 110 ms. Set run length below 0.6 to suppress this split. Openings are bind-space shader cutouts on a deformed mesh. The underlying topology remains connected.
+```bash
+npm ci
+npm run dev
+```
 
-After `npm ci`, run `npm test` for regression tests or `npm run portable` to build a standalone `dist/stocking-sim.html` with the default model and Draco decoders embedded.
+| Task | Command | Result |
+| --- | --- | --- |
+| Offline demo | `npm run portable` | Open `dist/stocking-sim.html` directly. It embeds the model and Draco decoders. |
+| Static site | `npm run build` | Serve the entire `dist/` directory. Run `npm run preview` for a local check. |
+| Regression tests | `npm test` | Check recoil, skin contact, tearing, segment isolation, reset and preset defaults. |
+
+Reload an open offline demo after replacing the file. The upper-right panel shows the version. Press `F` to restore hidden controls.
+
+### From a light pull to a full break
+
+1. Press `G` and pick `#01` or `#06`. Press `1` and drag outward from the side of the thigh. Release to see the fabric settle.
+2. Hold `Shift` before dragging from the front to lift toward the camera. A snag begins at 55% of the tear distance, which defaults to 24.5% of leg length. At the threshold the first opening springs apart. Where space permits, a second slit follows on the same wale about 110 ms later. Set run length below 0.6 to disable it.
+3. Press `2` and click the same opening near the knee repeatedly. Once the knit separates, the upper edge retracts toward the cuff and the lower edge toward the ankle. Orbit to the [rear](docs/images/separation-back.jpg), inspect the wireframe with `W`, then press `1` to pull each section independently. Press `R` to restore the fabric.
+4. The knee fold control (`编织与褶皱 → 膝后褶皱`) defaults to zero on all built-in styles. Selecting a style resets it. Ankle and interaction folds have separate controls.
+
+### Simulation scope
+
+Small holes use a bind-space shader mask over a deformable mesh. Polar collision and local skin planes constrain oblique pulls and recoil. Between foot and crotch, large openings can trigger full separation based on local circumference and hole size. The two edges retract over 0.32 and 0.39 seconds. Forces cannot cross the gap. Once the edges settle, the solver trims the draw indices inside the gap.
+
+The demo model has calibrated skin color and roughness. Uploaded characters keep their materials. Prefer a self-contained GLB. If detection picks the wrong mesh, select the body manually and check both sides of the knees and ankles.
 
 ### Key Features
 
 - **100 Curated Hosiery Styles (10 Categories × 10 Styles)**
-  - Includes a searchable, categorized visual **Style Gallery Drawer** (`G` to toggle, `[` / `]` to step through styles, plus live procedural CSS swatch thumbnails and randomizer). All 100 styles are rendered 100% procedurally on the GPU with zero external textures:
+  - Includes a searchable, categorized visual **Style Gallery Drawer** (`G` to toggle, `[` / `]` to step through styles, plus live procedural CSS swatch thumbnails and randomizer). All 100 styles are rendered 100% procedurally on the GPU without external textures.
 
   | Range | Category | Representative Styles |
   | --- | --- | --- |
@@ -191,23 +236,23 @@ After `npm ci`, run `npm test` for regression tests or `npm run portable` to bui
   | `#41 – #50` | **Vintage Seam** | 1950s Classic Back-Seam, Parisian Cuban Heel + Back-Seam (Black/Nude-Black), Scarlet & Gold Seams, Dotted Seam, Lace-Top Cuban Heel, Tuxedo Outer Side-Stripe |
   | `#51 – #60` | **Jacquard & Dots** | Parisian Micro & Retro Jumbo Polka Dots, Swiss White Dots, Black/Crimson/Pink Micro-Hearts, Slimming Pinstripe, British Argyle, Herringbone Chevron, Houndstooth |
   | `#61 – #70` | **Faux Garter** | Single-Strap / Double-Strap / White / Crimson / Fishnet Suspender Tights, Mock Thigh-High Illusion Tights (adjustable height via Length slider), Criss-Cross Spiral Ribbon |
-  | `#71 – #80` | **Ombré & Aurora** | Black-Smoke, White-Sakura, Black-Burgundy, Violet-Midnight, Mermaid Teal, Sunset Coral Ombré; Aurora Pearl, Obsidian Aurora, Cyber Holographic & Mermaid Iridescence |
+  | `#71 – #80` | **Ombré & Aurora** | Black-Smoke, White-Sakura, Black-Burgundy, Violet-Midnight, Mermaid Teal, Sunset Coral Ombré. Aurora Pearl, Obsidian Aurora, Cyber Holographic & Mermaid Iridescence |
   | `#81 – #90` | **JK & Cable Knit** | JK Twin- & Triple-Stripe Over-Knee/Knee-Highs, Preppy Grey Ribbed Knit, 3D Sculptural Cable-Knit (Cream/Charcoal/Oatmeal), Gothic B&W & Sweet Pink-White Stripes |
   | `#91 – #100` | **Crystal & Editorial** | Crystal Rhinestone Studded (Black/Nude), Celestial Starry Silver & Gilded Gold, Burgundy/Emerald/Klein Blue Jewel Tones, Peep Open-Toe (Nude/Black), Footless Dance Tights |
 
 - **Welded-Normal Adaptive PN-Triangle Tessellation (`tessellatePN`)**
   - Selectively refines leg and hip geometry into smooth curved triangles (~50k tris at 4×, with automatic subdivision budgeting for custom uploads) without UV seam cracks or inflating upper-body triangle counts.
 - **Physically-Inspired Sheer Nylon Shader & Procedural Pattern Engine**
-  - **Procedural Hardware-Mipmapped Weave**: 512×512 seamless interlocking knit normal & pore texture with branch-cut-free cylindrical mapping; knit pores dynamically open under live cloth tension.
-  - **Frost & Beer-Lambert Translucency**: Warm skin transmission at normal incidence with smooth grazing-angle darkening, independent leg/foot frost coverage, stretch-clearing frost haze, and silhouette boundary density.
-  - **Pearl Sheen & Pinpoint Glints**: Anisotropic Kajiya-Kay nylon specular, directional rim backlight scatter, LOD-locked crisp micro-glints, faceted rhinestone sparkles, and iridescent thin-film shift.
-  - **16 Patterns × 6 Cuffs/Illusions × 5 Seams × 3 Foot Cuts**: Mix-and-match fishnets, Chantilly lace cuffs, cable knits, Cuban heels, faux garters, peep-toe cuts, and continuous thigh-high length in real time.
+  - **Procedural Hardware-Mipmapped Weave**  512×512 seamless interlocking knit normal & pore texture with branch-cut-free cylindrical mapping. Knit pores dynamically open under live cloth tension.
+  - **Frost & Beer-Lambert Translucency**  Warm skin transmission at normal incidence with smooth grazing-angle darkening, independent leg/foot frost coverage, stretch-clearing frost haze, and silhouette boundary density.
+  - **Pearl Sheen & Pinpoint Glints**  Anisotropic Kajiya-Kay nylon specular, directional rim backlight scatter, LOD-locked crisp micro-glints, faceted rhinestone sparkles, and iridescent thin-film shift.
+  - **16 Patterns × 6 Cuffs/Illusions × 5 Seams × 3 Foot Cuts**  Mix-and-match fishnets, Chantilly lace cuffs, cable knits, Cuban heels, faux garters, peep-toe cuts, and continuous thigh-high length in real time.
 - **Localized Elastic Cloth Simulation (`StockingCloth`)**
   - Geodesic concave elastic membrane + XPBD local edge relaxation + O(1) 2D polar leg-surface collision keeps deformation tightly localized without dragging the opposite side, calf, or welt cuff.
   - Two-pass (`BackSide` + `FrontSide`) translucent rendering for mid-air pulled cloth with snappy elastic recoil on release.
 - **Progressive Elastic Tearing & Hole Coalescence**
-  - **Three-Stage Continuous Pull**: `0–55%` stretch recoils cleanly; `55–99%` unravels a live horizontal snag ladder; `≥100%` snaps open from the center with damped spring-overshoot expansion and staggered varied companion micro-holes.
-  - **Live Pull-Widening & Bridge Coalescence**: Pulling near an existing hole widens it dynamically under tension; repeated tearing across adjacent holes snaps their separating membranes and cascades them into a single clean, taut opening.
+  - **Three-Stage Continuous Pull**  `0–55%` stretch recoils cleanly. `55–99%` unravels a vertical snag ladder. `≥100%` snaps open from the center with damped spring-overshoot expansion and a delayed secondary slit.
+  - **Live Pull-Widening & Bridge Coalescence**  Pulling near an existing hole widens it dynamically under tension. Repeated tearing across adjacent holes snaps their separating membranes and cascades them into a single clean, taut opening.
 - **Custom Character Upload & Auto Leg Detection**
   - Load local **`.glb`, `.gltf`, `.vrm`, `.fbx`, or `.obj`** models via the upload button or drag-and-drop (bundled with offline Draco and Meshopt decoders).
   - Supports major rig conventions (Blender, Rigify, Auto-Rig Pro, Mixamo, VRM, Unity, UE, MMD) with automatic geometric crotch-gap & leg-envelope fallback for unrigged static meshes, plus 1-click target mesh switching and 180° flip.
@@ -218,32 +263,21 @@ After `npm ci`, run `npm test` for regression tests or `npm run portable` to bui
 
 | Input / Key | Action |
 | --- | --- |
-| Left-drag on stocking | Apply active tool: **PULL** / **TEAR** / **PRESS** |
+| Left-drag on stocking | Use the selected tool **PULL** / **TEAR** / **PRESS** |
 | Left-drag empty / Right-drag / Scroll | Orbit / Pan / Zoom (constrained below waist) |
 | Drag & drop file onto viewport | Load `.glb / .gltf / .vrm / .fbx / .obj` and fit stockings automatically |
 | `G` | Toggle the **100-Style Visual Gallery** drawer (`Esc` to close) |
 | `[` / `]` | Step to previous / next stocking style |
 | `1` / `2` / `3` | Switch between Pull / Tear / Press modes |
-| `R` | Clear all tears and snags |
+| `Shift` + left-drag | Lift toward the camera in Pull mode |
+| `F` | Toggle a clean view for screenshots |
+| `R` | Clear snags, openings and breaks, then restore the mesh |
 | `W` | Toggle live-deforming wireframe overlay |
 | `H` | Toggle help overlay |
 
-### Quick Start
-
-```bash
-npm install
-npm run dev
-```
-
-Build for production:
-
-```bash
-npm run build
-```
-
 ### Plugin Usage
 
-The self-contained plugin lives in `src/stocking/` with zero external texture dependencies:
+Add the body mesh to your scene before creating the plugin. This example uses an existing camera, renderer and orbit controls.
 
 ```js
 import {
@@ -252,13 +286,13 @@ import {
   STOCKING_CATALOG,
   STYLE_CATEGORIES,
   registerPreset,
-  registerType,
 } from './src/stocking/index.js';
 
 const stockings = new StockingSystem(bodyMesh, {
   preset: 'lace_top_black', // Any of the 100 built-in style IDs (e.g. 'black', 'fishnet_medium_black', 'faux_garter_black')
+  keepCut: true,
   type: 'thighHigh',        // 'thighHigh' | 'pantyhose'
-  length: 0.85,             // 0 (calf) -> 1 (upper thigh); also adjusts faux-garter / mock thigh-high height
+  length: 0.85,             // 0 (calf) -> 1 (upper thigh), also adjusts faux-garter / mock thigh-high height
   subdivision: 'auto',      // 'auto' | 1..4
   renderer,
 });
@@ -279,21 +313,23 @@ registerPreset('custom_ruby_lace', {
   bandWidth: 0.115,
 });
 
-// Per-frame update
+// Call each frame with dt and elapsed in seconds
 interaction.update(dt);
-stockings.update(dt, elapsed, { key, fill, rim, hemi });
+stockings.update(dt, elapsed);
 ```
+
+Use `stockings.setParams({ kneeWrinkle: 0 })` to adjust knee folds. Set `keepCut: true` to preserve the initial cut and length. On teardown call `interaction.dispose()` followed by `stockings.dispose()`.
 
 ### Pre-Publish Sanitization Check
 
-Run the automated sanitization check before pushing or publishing:
+Run `npm run portable`, stage the intended files and check the tracked sources, screenshots and standalone build before publishing.
 
 ```powershell
 # Windows (PowerShell)
-powershell -ExecutionPolicy Bypass -File .\scripts\sanitize-check.ps1
+powershell -ExecutionPolicy Bypass -File .\scripts\sanitize-check.ps1 -BinaryPath .\dist\stocking-sim.html
 ```
 
 ```bash
 # macOS / Linux
-./scripts/sanitize-check.sh
+bash scripts/sanitize-check.sh dist/stocking-sim.html
 ```
