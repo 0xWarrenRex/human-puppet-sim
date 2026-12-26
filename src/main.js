@@ -7,8 +7,9 @@ import { OBJLoader } from 'three/examples/jsm/loaders/OBJLoader.js';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import GUI from 'lil-gui';
-import { StockingSystem, StockingInteraction, STOCKING_PRESETS, STOCKING_TYPES } from './stocking/index.js';
+import { StockingSystem, StockingInteraction, STOCKING_PRESETS, STOCKING_TYPES, getStyleById } from './stocking/index.js';
 import { stockingVertex } from './stocking/shaders.js';
+import { createStyleBrowser } from './styleBrowser.js';
 
 const qs = new URLSearchParams(location.search);
 const DEFAULT_MODEL_URL = qs.get('model') || './models/character.glb';
@@ -191,26 +192,70 @@ let stockings = null;
 let interaction = null;
 let wireMesh = null;
 let gui = null;
+let guiState = null;
+let guiLenCtrl = null;
+let styleBrowser = null;
 
 // Persisted user preferences carried across newly uploaded models
-const initPreset = qs.get('preset') || 'black';
+const initPreset = STOCKING_PRESETS[qs.get('preset')] ? qs.get('preset') : 'black';
+const initStyleObj = getStyleById(initPreset);
 const appState = {
   preset: initPreset,
-  type: qs.get('type') || 'thighHigh',
-  length: qs.has('length') ? +qs.get('length') : 0.85,
+  type: qs.get('type') || initStyleObj.type || 'thighHigh',
+  length: qs.has('length') ? +qs.get('length') : (initStyleObj.length ?? 0.85),
   subdivision: qs.has('sub') ? +qs.get('sub') : 'auto',
   mode: 'pull',
-  studio: qs.get('studio') || STOCKING_PRESETS[initPreset]?.studio || 'slate',
+  studio: qs.get('studio') || initStyleObj.studio || 'slate',
   showStocking: true,
   showOthers: true,
   showWire: qs.has('wire'),
-  bandWidth: 0.068,
-  bandOpacity: 0.92,
+  bandWidth: initStyleObj.bandWidth ?? 0.068,
+  bandOpacity: initStyleObj.bandOpacity ?? 0.92,
   weltIndent: 0.0014,
   offset: 0.0008,
   customParams: {},
   interactionParams: {},
 };
+
+function isLengthAdjustable(type, cuffType) {
+  return STOCKING_TYPES[type]?.adjustable !== false || cuffType === 4 || cuffType === 5;
+}
+
+function selectStyle(id, { announce = true } = {}) {
+  const s = getStyleById(id);
+  if (!s) return;
+  appState.preset = s.id;
+  appState.customParams = {};
+  if (stockings) {
+    stockings.applyPreset(s.id, { applyCut: true });
+    appState.type = stockings.type;
+    appState.length = stockings.length;
+    appState.bandWidth = stockings.params.bandWidth ?? 0.068;
+    appState.bandOpacity = stockings.params.bandOpacity ?? 0.92;
+  }
+  if (s.studio) {
+    appState.studio = s.studio;
+    applyStudio(s.studio);
+  }
+  if (gui && guiState && stockings) {
+    Object.assign(guiState, stockings.params, {
+      preset: stockings.presetName,
+      type: stockings.type,
+      length: stockings.length,
+      studio: currentStudio,
+      bandWidth: appState.bandWidth,
+      bandOpacity: appState.bandOpacity,
+    });
+    if (guiLenCtrl) {
+      guiLenCtrl.enable(isLengthAdjustable(stockings.type, stockings.params.cuffType || 0));
+    }
+    gui.controllersRecursive().forEach((c) => c.updateDisplay());
+  }
+  styleBrowser?.setActive(s.id, { scroll: true });
+  if (announce) {
+    showToast(`#${String(s.num).padStart(2, '0')} ${s.name} · ${s.en}`, 2200);
+  }
+}
 
 /** Score candidate meshes in any uploaded character to automatically pick the body/legs mesh. */
 function pickBestBodyMesh(meshes, rootBox) {
@@ -305,6 +350,7 @@ function attachStockingToMesh(meshIdx, preserveCustom = true) {
     preset: appState.preset,
     type: appState.type,
     length: appState.length,
+    keepCut: true,
     subdivision: appState.subdivision,
     renderer,
   });
@@ -351,7 +397,11 @@ function attachStockingToMesh(meshIdx, preserveCustom = true) {
   updateStats();
   buildGUI();
   syncModeButtons();
-  window.__demo = { stockings, interaction, camera, controls, setView, applyStudio, scene, THREE, loadModelFile, attachStockingToMesh };
+  styleBrowser?.setActive(stockings.presetName, { scroll: false });
+  window.__demo = {
+    stockings, interaction, camera, controls, setView, applyStudio, scene, THREE,
+    loadModelFile, attachStockingToMesh, selectStyle, styleBrowser,
+  };
 }
 
 function mountSceneRoot(root, displayName, isCustom) {
@@ -519,12 +569,28 @@ function buildGUI() {
     showStocking: appState.showStocking,
     showOthers: appState.showOthers,
     showWire: appState.showWire,
+    patternType: 0,
+    patternScale: 18,
+    patternStrength: 0.6,
+    patternColor: '#090708',
+    cuffType: 0,
+    bandColor: '#090708',
+    seamType: 0,
+    seamColor: '#050405',
+    gradient: 0,
+    colorTop: '#090708',
+    iridescent: 0,
+    cutStyle: 0,
     ...stockings.params,
   };
+  guiState = st;
   const set = (k) => (v) => {
     appState.customParams[k] = v;
     if (k in appState) appState[k] = v;
     stockings.setParams({ [k]: v });
+    if (k === 'cuffType' && guiLenCtrl) {
+      guiLenCtrl.enable(isLengthAdjustable(stockings.type, v));
+    }
   };
 
   // 0. Model & Target Mesh
@@ -551,29 +617,23 @@ function buildGUI() {
 
   // 1. Type, Preset & Adjustable Length
   const g0 = gui.addFolder('款式 / 长度 / 细分');
+  g0.add({ openGallery: () => styleBrowser?.setOpen(true) }, 'openGallery').name('✦ 打开 100 款丝袜样式库 (G)');
   g0.add(st, 'preset', Object.fromEntries(Object.entries(STOCKING_PRESETS).map(([k, v]) => [v.label, k])))
-    .name('丝袜预设')
-    .onChange((v) => {
-      appState.preset = v;
-      appState.customParams = {};
-      stockings.applyPreset(v);
-      Object.assign(st, stockings.params);
-      const sp = STOCKING_PRESETS[v]?.studio;
-      if (sp) { st.studio = sp; appState.studio = sp; applyStudio(sp); }
-      gui.controllersRecursive().forEach((c) => c.updateDisplay());
-    });
+    .name('丝袜预设 (100款)')
+    .onChange((v) => selectStyle(v, { announce: false }));
   g0.add(st, 'type', Object.fromEntries(Object.entries(STOCKING_TYPES).map(([k, v]) => [v.label, k])))
     .name('款式')
     .onChange((v) => {
       appState.type = v;
       stockings.setType(v);
-      lenCtrl.enable(STOCKING_TYPES[v]?.adjustable !== false);
+      lenCtrl.enable(isLengthAdjustable(v, stockings.params.cuffType || 0));
     });
-  const lenCtrl = g0.add(st, 'length', 0, 1, 0.001).name('丝袜长度 (小腿→大腿根)').onChange((v) => {
+  const lenCtrl = g0.add(st, 'length', 0, 1, 0.001).name('丝袜/假过膝长度').onChange((v) => {
     appState.length = v;
     stockings.setLength(v);
   });
-  lenCtrl.enable(STOCKING_TYPES[st.type]?.adjustable !== false);
+  guiLenCtrl = lenCtrl;
+  lenCtrl.enable(isLengthAdjustable(st.type, st.cuffType || 0));
 
   const raw = Math.max(1, stockings.rawLegTris);
   const subOpts = {};
@@ -586,17 +646,41 @@ function buildGUI() {
     appState.subdivision = v;
     stockings.setSubdivision(v);
     if (wireMesh) wireMesh.geometry = stockings.mesh.geometry;
-    // Dynamically calibrate camera waist ceiling to the loaded model's true waist height
-  const I = stockings.info;
-  const waistPt = new THREE.Vector3(I.centerX, I.waistY, 0).applyMatrix4(body.matrixWorld);
-  waistWorldY = THREE.MathUtils.clamp(waistPt.y, 0.80, 1.08);
-  clampCameraBelowWaist();
-
-  updateStats();
+    const I = stockings.info;
+    const waistPt = new THREE.Vector3(I.centerX, I.waistY, 0).applyMatrix4(stockings.body.matrixWorld);
+    waistWorldY = THREE.MathUtils.clamp(waistPt.y, 0.80, 1.08);
+    clampCameraBelowWaist();
+    updateStats();
   });
-  g0.add(st, 'bandWidth', 0, 0.14, 0.001).name('袜口宽度').onChange(set('bandWidth'));
+  g0.add(st, 'bandWidth', 0, 0.16, 0.001).name('袜口宽度').onChange(set('bandWidth'));
   g0.add(st, 'bandOpacity', 0.4, 1.0, 0.01).name('袜口厚度').onChange(set('bandOpacity'));
   g0.add(st, 'weltIndent', 0, 0.0035, 0.0001).name('袜口勒肉感').onChange(set('weltIndent'));
+
+  // 1b. Procedural Pattern, Cuff, Seam, Gradient & Toe Cut
+  const gp = gui.addFolder('图案 / 袜口 / 缝线 / 渐变');
+  gp.add(st, 'patternType', {
+    '纯色无纹': 0, '菱形渔网': 1, '六角蜂巢网': 2, '法式波点': 3,
+    '竖条/坑条': 4, '横条纹': 5, '英伦菱格': 6, '人字鱼骨纹': 7,
+    '爱心提花': 8, '全腿玫瑰蕾丝': 9, '星空星芒': 10, '千鸟格': 11,
+    '麻花针织': 12, '满钻水钻': 13, '哥特十字': 14, '交叉绑带': 15,
+  }).name('织纹图案').onChange(set('patternType'));
+  gp.add(st, 'patternScale', 6, 48, 1).name('图案密度').onChange(set('patternScale'));
+  gp.add(st, 'patternStrength', 0, 1.2, 0.02).name('图案强度/线宽').onChange(set('patternStrength'));
+  gp.addColor(st, 'patternColor').name('图案配色').onChange(set('patternColor'));
+  gp.add(st, 'cuffType', {
+    '常规防滑袜口': 0, '宽边花瓣蕾丝': 1, 'JK 学院条纹杠': 2,
+    '缎带蝴蝶结': 3, '假吊带连裤袜': 4, '上下拼接假过膝': 5,
+  }).name('袜口/拼接款型').onChange(set('cuffType'));
+  gp.addColor(st, 'bandColor').name('袜口/吊带配色').onChange(set('bandColor'));
+  gp.add(st, 'seamType', {
+    '无后缝': 0, '1950s 后缝线': 1, '古巴跟+后缝': 2, '波点串珠后缝': 3, '外侧燕尾竖条': 4,
+  }).name('复古缝线').onChange(set('seamType'));
+  gp.addColor(st, 'seamColor').name('缝线配色').onChange(set('seamColor'));
+  gp.add(st, 'gradient', 0, 1, 0.02).name('上下渐变强度').onChange(set('gradient'));
+  gp.addColor(st, 'colorTop').name('大腿渐变色').onChange(set('colorTop'));
+  gp.add(st, 'iridescent', 0, 1, 0.02).name('极光幻彩偏光').onChange(set('iridescent'));
+  gp.add(st, 'cutStyle', { '常规包趾': 0, '鱼嘴露趾': 1, '九分无袜头/踩脚': 2 }).name('足部剪裁').onChange(set('cutStyle'));
+  gp.close();
 
   // 2. Frost & Sheer
   const g1 = gui.addFolder('雾面与透肤');
@@ -721,10 +805,17 @@ window.addEventListener('drop', (e) => {
 });
 
 addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && styleBrowser?.isOpen()) {
+    styleBrowser.setOpen(false);
+    return;
+  }
   if (e.target && ['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName)) return;
   if (e.key === '1') setInteractionMode('pull');
   if (e.key === '2') setInteractionMode('tear');
   if (e.key === '3') setInteractionMode('press');
+  if (e.key === 'g' || e.key === 'G') styleBrowser?.toggle();
+  if (e.key === '[') styleBrowser?.step(-1);
+  if (e.key === ']') styleBrowser?.step(1);
   if ((e.key === 'r' || e.key === 'R') && stockings) stockings.clearHoles();
   if ((e.key === 'w' || e.key === 'W') && wireMesh) {
     appState.showWire = !appState.showWire;
@@ -737,6 +828,12 @@ addEventListener('keydown', (e) => {
     const h = document.getElementById('help');
     h.style.display = h.style.display === 'none' ? '' : 'none';
   }
+});
+
+// Initialize the 100-Style Visual Gallery Drawer
+styleBrowser = createStyleBrowser({
+  initialId: initPreset,
+  onSelect: (id) => selectStyle(id, { announce: true }),
 });
 
 // ------------------------------------------------------------------ automated verification helper (?test=...)

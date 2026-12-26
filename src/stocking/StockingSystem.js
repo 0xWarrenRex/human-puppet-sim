@@ -69,8 +69,8 @@ export class StockingSystem {
     this._createUniforms();
     this._createMeshes();
     this._patchBodyMaterial();
-    this.applyPreset(this.options.preset);
     this.setType(this.type);
+    this.applyPreset(this.options.preset, { applyCut: !this.options.keepCut });
   }
 
   _makeSiblingMesh(geo, mat, name, renderOrder) {
@@ -471,6 +471,21 @@ export class StockingSystem {
       uHoleCount: { value: 0 },
       uTime: { value: 0 },
 
+      // Pattern, cuff, seam, gradient, iridescence & cut style uniforms
+      uPatternType: { value: 0 },
+      uPatternScale: { value: 18 },
+      uPatternStrength: { value: 0.6 },
+      uPatternColor: { value: new THREE.Color('#090708') },
+      uCuffType: { value: 0 },
+      uBandColor: { value: new THREE.Color('#090708') },
+      uStyleLineY: { value: I.crotchY - I.legLen * 0.1 },
+      uSeamType: { value: 0 },
+      uSeamColor: { value: new THREE.Color('#050405') },
+      uGradient: { value: 0 },
+      uColorTop: { value: new THREE.Color('#090708') },
+      uIridescent: { value: 0 },
+      uCutStyle: { value: 0 },
+
       uKeyDir: { value: new THREE.Vector3(0.4, 0.8, 0.6) },
       uKeyColor: { value: new THREE.Color(1.4, 1.35, 1.3) },
       uFillDir: { value: new THREE.Vector3(-0.5, 0.4, 0.7) },
@@ -614,11 +629,37 @@ varying float vStkIsLeg;`
   }
 
   // ------------------------------------------------------------------ public API
-  applyPreset(name) {
+  applyPreset(name, { applyCut = true } = {}) {
     const p = STOCKING_PRESETS[name];
     if (!p) return;
     this.presetName = name;
-    this.setParams(p);
+    const baseColor = p.color || '#090708';
+    const clean = {
+      patternType: 0,
+      patternScale: 18,
+      patternStrength: 0.6,
+      patternColor: baseColor,
+      cuffType: 0,
+      bandColor: baseColor,
+      bandWidth: 0.068,
+      bandOpacity: 0.92,
+      seamType: 0,
+      seamColor: baseColor,
+      gradient: 0,
+      colorTop: baseColor,
+      iridescent: 0,
+      cutStyle: 0,
+      ...p,
+    };
+    this.setParams(clean);
+    if (applyCut) {
+      if (p.type && STOCKING_TYPES[p.type]) {
+        this.setType(p.type);
+      }
+      if (p.length !== undefined) {
+        this.setLength(p.length);
+      }
+    }
   }
 
   setParams(p) {
@@ -650,6 +691,14 @@ varying float vStkIsLeg;`
       frostSmoothness: 'uFrostSmoothness',
       frostBoundary: 'uFrostBoundary',
       bandOpacity: 'uBandOpacity',
+      patternType: 'uPatternType',
+      patternScale: 'uPatternScale',
+      patternStrength: 'uPatternStrength',
+      cuffType: 'uCuffType',
+      seamType: 'uSeamType',
+      gradient: 'uGradient',
+      iridescent: 'uIridescent',
+      cutStyle: 'uCutStyle',
     };
     for (const k in p) {
       if (map[k]) u[map[k]].value = p[k];
@@ -657,6 +706,10 @@ varying float vStkIsLeg;`
     if (p.color !== undefined) u.uColor.value.set(p.color);
     if (p.sheenColor !== undefined) u.uSheenColor.value.set(p.sheenColor);
     if (p.frostColor !== undefined) u.uFrostColor.value.set(p.frostColor);
+    if (p.patternColor !== undefined) u.uPatternColor.value.set(p.patternColor);
+    if (p.bandColor !== undefined) u.uBandColor.value.set(p.bandColor);
+    if (p.seamColor !== undefined) u.uSeamColor.value.set(p.seamColor);
+    if (p.colorTop !== undefined) u.uColorTop.value.set(p.colorTop);
     if (p.denier !== undefined) u.uDenier.value = denierToOpacity(p.denier);
     if (p.bandWidth !== undefined) u.uBandWidth.value = this.info.legLen * p.bandWidth;
     if (p.offset !== undefined) u.uOffset.value = this.info.H * p.offset;
@@ -682,13 +735,11 @@ varying float vStkIsLeg;`
   _updateCut() {
     const I = this.info;
     const t = STOCKING_TYPES[this.type];
-    if (t && !t.adjustable) {
-      this.uniforms.uCutY.value = I.waistY;
-    } else {
-      const lo = I.footY + I.legLen * 0.14;
-      const hi = I.crotchY - I.legLen * 0.015;
-      this.uniforms.uCutY.value = THREE.MathUtils.lerp(lo, hi, this.length);
-    }
+    const lo = I.footY + I.legLen * 0.14;
+    const hi = I.crotchY - I.legLen * 0.015;
+    const targetY = THREE.MathUtils.lerp(lo, hi, this.length);
+    this.uniforms.uStyleLineY.value = targetY;
+    this.uniforms.uCutY.value = (t && !t.adjustable) ? I.waistY : targetY;
   }
 
   setVisible(v) {

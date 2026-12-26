@@ -214,6 +214,21 @@ uniform sampler2D uHoleTex;
 uniform int   uHoleCount;
 uniform float uTime;
 
+// Pattern, cuff, seam, gradient & cut style uniforms (powers 100+ hosiery catalog)
+uniform float uPatternType;     // 0=plain, 1=fishnet, 2=hexnet, 3=polka, 4=ribbed, 5=h-stripe, 6=argyle, 7=chevron, 8=heart, 9=floral-lace, 10=stars, 11=houndstooth, 12=cable-knit, 13=rhinestone, 14=gothic-cross, 15=spiral-ribbon
+uniform float uPatternScale;    // pattern repeat density around leg circumference
+uniform float uPatternStrength; // intensity / line thickness
+uniform vec3  uPatternColor;    // accent yarn / jacquard color
+uniform float uCuffType;        // 0=plain-welt, 1=scalloped-lace, 2=jk-stripes, 3=bow-trim, 4=faux-garter, 5=faux-thighhigh
+uniform vec3  uBandColor;       // contrasting cuff / stripe / garter accent color
+uniform float uStyleLineY;      // transition height for faux thigh-high / faux garter
+uniform float uSeamType;        // 0=none, 1=back-seam, 2=cuban-heel+seam, 3=dotted-seam, 4=side-stripe
+uniform vec3  uSeamColor;       // seam accent color
+uniform float uGradient;        // 0..1 vertical ombré gradient blend
+uniform vec3  uColorTop;        // upper leg gradient color
+uniform float uIridescent;      // 0..1 thin-film holographic / metallic pearl shift
+uniform float uCutStyle;        // 0=closed-toe, 1=open-toe, 2=stirrup/footless
+
 // Studio lights
 uniform vec3 uKeyDir;   uniform vec3 uKeyColor;
 uniform vec3 uFillDir;  uniform vec3 uFillColor;
@@ -256,6 +271,32 @@ float fbm2(vec2 p) {
 float smin(float a, float b, float k) {
   float h = clamp(0.5 + 0.5 * (b - a) / k, 0.0, 1.0);
   return mix(b, a, h) - k * h * (1.0 - h);
+}
+
+// Signed distance for a crisp heart motif in [-1, 1]^2
+float sdHeart(vec2 p) {
+  p.x = abs(p.x);
+  if (p.y + p.x > 1.0) return sqrt(dot(p - vec2(0.25, 0.75), p - vec2(0.25, 0.75))) - sqrt(2.0) / 4.0;
+  return sqrt(min(dot(p - vec2(0.0, 1.0), p - vec2(0.0, 1.0)), dot(p - 0.5 * max(p.x + p.y, 0.0), p - 0.5 * max(p.x + p.y, 0.0)))) * sign(p.x - p.y);
+}
+
+// Signed distance to a hexagonal grid edge (returns distance from hexagon border)
+float hexEdgeDist(vec2 p) {
+  const vec2 s = vec2(1.0, 1.7320508);
+  vec2 h = s * 0.5;
+  vec2 a = mod(p, s) - h;
+  vec2 b = mod(p - h, s) - h;
+  vec2 gv = dot(a, a) < dot(b, b) ? a : b;
+  vec2 q = abs(gv);
+  return 0.5 - max(dot(q, normalize(s)), q.x);
+}
+
+// 4-point sparkle star SDF
+float sdStar4(vec2 p, float r) {
+  p = abs(p);
+  float d = (p.x + p.y) * 0.7071;
+  float crossD = min(max(p.x * 2.6 + p.y * 0.55, p.y * 2.6 + p.x * 0.55), d * 1.45);
+  return crossD - r;
 }
 
 vec2 legAxis(float y, float side) {
@@ -303,13 +344,7 @@ void main() {
   // Back-face pass is ONLY for cloth physically pulled off the leg into mid-air
   if (uIsBack > 0.5 && vLift < 0.012) discard;
 
-  // ---------------- length cut & welt cuff ----------------
-  if (p.y > uCutY) discard;
-  float distTop = uCutY - p.y;
-  float band = uBand * (1.0 - smoothstep(uBandWidth * 0.92, uBandWidth, distTop));
-  float topEdgeLine = uBand * (1.0 - smoothstep(0.0, max(uBandWidth * 0.08, 0.0012), distTop));
-
-  // ---------------- seamless cylindrical coordinates ----------------
+  // ---------------- seamless cylindrical coordinates (needed early for scalloped lace & foot cuts) ----------------
   vec2 axis = legAxis(p.y, side);
   vec2 rel = p.xz - axis;
   float rLen = max(length(rel), 1e-4);
@@ -320,6 +355,40 @@ void main() {
   float circ = PI2 * uRefRadius;
   // Physical arc-length coordinates (in bind units)
   vec2 wc = vec2(ang * uRefRadius, p.y);
+
+  // ---------------- length cut, scalloped lace top, & foot/toe cut styles ----------------
+  float effectiveCutY = uCutY;
+  float isLaceCuff = step(0.5, uCuffType) * step(uCuffType, 1.5);
+  if (uBand > 0.5 && isLaceCuff > 0.5) {
+    // Delicate French scalloped lace upper border (20 fine picot scallops)
+    float petal = pow(abs(sin(ang * 10.0)), 0.65);
+    effectiveCutY -= (1.0 - petal) * uBandWidth * 0.14;
+  }
+  if (p.y > effectiveCutY) discard;
+
+  // Open-toe (1) or Stirrup/Footless (2) lower cuts
+  float lowerHem = 0.0;
+  if (uCutStyle > 0.5 && uCutStyle < 1.5) {
+    // Peep-toe curved oval cutout right over the toes (snug across the instep!)
+    float toeArchY = uToeY * (0.48 + 0.34 * smoothstep(uRefRadius * 0.35, uRefRadius * 1.15, rel.y));
+    float toeSide = abs(rel.x) / max(uRefRadius * 1.15, 0.01);
+    float toeCurve = toeArchY - toeSide * toeSide * uToeY * 0.38;
+    if (p.y < toeCurve && rel.y > uRefRadius * 0.18) discard;
+    if (rel.y > uRefRadius * 0.05) {
+      lowerHem = (1.0 - smoothstep(0.0, max(uLegLen * 0.012, 0.003), abs(p.y - toeCurve))) * step(toeCurve - 0.002, p.y);
+    }
+  } else if (uCutStyle >= 1.5) {
+    // Stirrup / footless: terminate cleanly around ankle/instep with neat ankle cuff
+    float stirrupCut = uFootY * 0.94 - (0.5 - 0.5 * dir.y) * uLegLen * 0.025;
+    if (p.y < stirrupCut) discard;
+    lowerHem = 1.0 - smoothstep(0.0, max(uLegLen * 0.018, 0.004), p.y - stirrupCut);
+  }
+
+  float distTop = effectiveCutY - p.y;
+  // For scalloped lace cuff, keep bottom edge level against uCutY so lace joins smoothly into sheer leg!
+  float bandDist = isLaceCuff > 0.5 ? (uCutY - p.y) : distTop;
+  float band = uBand * (1.0 - smoothstep(uBandWidth * 0.92, uBandWidth, bandDist));
+  float topEdgeLine = uBand * (1.0 - smoothstep(0.0, max(uBandWidth * 0.07, 0.0012), distTop));
 
   // ---------------- anatomical masks ----------------
   float footMask = 1.0 - smoothstep(uFootY * 0.55, uFootY * 1.08, p.y);
@@ -587,11 +656,335 @@ void main() {
     N = normalize(N + (T * rimGrad.x + B * rimGrad.y) * rimMask * 0.42);
   }
 
+  // ---------------- procedural hosiery patterns, cuffs, seams, faux garters & crystals ----------------
+  float patAlpha = 1.0;        // multiplier for openwork patterns (fishnet / hexnet / floral openwork)
+  float patBoost = 0.0;        // opaque jacquard density addition (dots / stripes / argyle / lace motifs)
+  float patColorMix = 0.0;     // blend weight toward uPatternColor
+  float patCrystal = 0.0;      // bright faceted rhinestone / glitter sparkle boost
+  vec2  patNormal = vec2(0.0); // sculpted yarn normal perturbation (ribbed / cable knit / fishnet)
+  float fauxUpperSheer = 0.0;  // 1.0 in sheer upper region of faux thigh-high / faux garter
+  float cuffColorMix = 0.0;    // accent color blend on JK stripes / bows / garter straps
+  float seamMask = 0.0;        // vintage back-seam / Cuban heel / side stripe mask
+
+  // Seamless integer-wrapped cylindrical pattern UV (1:1 aspect ratio around leg, branch-cut-free fwidth!)
+  float pTilesU = max(4.0, floor(uPatternScale + 0.5));
+  float pU = (ang / PI2 + 0.5) * pTilesU;
+  float pV = (p.y / max(circ, 0.05)) * pTilesU;
+  vec2 puv = vec2(pU, pV);
+  float pFw1 = length(fwidth(vec2(u1 * pTilesU, pV)));
+  float pFw2 = length(fwidth(vec2(u2 * pTilesU, pV)));
+  float pFw = mix(pFw2, pFw1, smoothstep(-0.12, 0.12, dir.x));
+  float patBodyMask = (1.0 - band) * (1.0 - pantyMask * 0.85);
+
+  if (uPatternType > 0.5 && patBodyMask > 0.01) {
+    int pt = int(floor(uPatternType + 0.5));
+    if (pt == 1) {
+      // 1: Diamond Fishnet (real open transparent mesh with rounded yarn crossings!)
+      vec2 rot = vec2(puv.x + puv.y, puv.x - puv.y);
+      vec2 f = abs(fract(rot) - 0.5);
+      float dLine = min(f.x, f.y);
+      float w = clamp(0.060 + uPatternStrength * 0.068, 0.038, 0.18);
+      float aa = clamp(pFw * 0.95, 0.006, 0.05);
+      float strand = 1.0 - smoothstep(w - aa, w + aa, dLine);
+      float knot = 1.0 - smoothstep(w * 1.15, w * 1.95, length(f));
+      float netM = max(strand, knot * 0.95);
+      patAlpha = mix(1.0, netM, patBodyMask * (1.0 - toeMask * 0.85));
+      patBoost = netM * 0.78 * patBodyMask;
+      patColorMix = netM * 0.65 * patBodyMask;
+      patNormal = vec2(sign(fract(rot.x) - 0.5), sign(fract(rot.y) - 0.5)) * strand * 0.45;
+    } else if (pt == 2) {
+      // 2: Hexagonal Honeycomb / Fence Net
+      float dHex = hexEdgeDist(puv * 1.15);
+      float w = clamp(0.052 + uPatternStrength * 0.058, 0.032, 0.15);
+      float aa = clamp(pFw * 0.70, 0.006, 0.045);
+      float netM = 1.0 - smoothstep(w - aa, w + aa, dHex);
+      patAlpha = mix(1.0, netM, patBodyMask * (1.0 - toeMask * 0.85));
+      patBoost = netM * 0.78 * patBodyMask;
+      patColorMix = netM * 0.65 * patBodyMask;
+      patNormal = vec2(sin(puv.x * PI2), cos(puv.y * PI2)) * netM * 0.35;
+    } else if (pt == 3) {
+      // 3: Polka Dots / Swiss Dots (staggered brick layout)
+      vec2 dp = puv;
+      dp.x += 0.5 * mod(floor(dp.y), 2.0);
+      vec2 f = fract(dp) - 0.5;
+      float rad = clamp(0.11 + uPatternStrength * 0.14, 0.07, 0.32);
+      float aa = clamp(pFw * 0.85, 0.008, 0.06);
+      float dotM = (1.0 - smoothstep(rad - aa, rad + aa, length(f))) * patBodyMask;
+      patBoost = dotM * 0.68;
+      patColorMix = dotM * 0.88;
+      patNormal = -f * dotM * 0.9;
+    } else if (pt == 4) {
+      // 4: Vertical Pinstripe / Ribbed Knit
+      float wave = sin(puv.x * PI2);
+      float ridge = 0.5 + 0.5 * wave;
+      patBoost = ridge * uPatternStrength * 0.44 * patBodyMask;
+      patColorMix = smoothstep(0.62, 0.95, ridge) * uPatternStrength * 0.72 * patBodyMask;
+      patNormal = vec2(cos(puv.x * PI2) * uPatternStrength * 0.58 * patBodyMask, 0.0);
+    } else if (pt == 5) {
+      // 5: Horizontal Stripes (JK / Gothic / Lolita)
+      float stWave = fract(puv.y);
+      float aa = clamp(fwidth(puv.y) * 1.1, 0.008, 0.08);
+      float stripe = smoothstep(0.5 - aa, 0.5 + aa, stWave) * patBodyMask;
+      patColorMix = stripe * uPatternStrength;
+      patBoost = stripe * 0.30 * uPatternStrength;
+    } else if (pt == 6) {
+      // 6: Argyle / Diamond Lattice Jacquard
+      vec2 ap = vec2(puv.x, puv.y * 0.62);
+      vec2 rot = vec2(ap.x + ap.y, ap.x - ap.y);
+      vec2 f = abs(fract(rot) - 0.5);
+      float dLine = min(f.x, f.y);
+      float aa = clamp(pFw * 0.85, 0.008, 0.05);
+      float stitch = 1.0 - smoothstep(0.032 - aa, 0.032 + aa, dLine);
+      float cellCheck = mod(floor(rot.x) + floor(rot.y), 2.0);
+      patBoost = (cellCheck * 0.24 + stitch * 0.48) * uPatternStrength * patBodyMask;
+      patColorMix = (cellCheck * 0.45 + stitch * 0.9) * uPatternStrength * patBodyMask;
+      patNormal = vec2(sign(fract(rot.x) - 0.5), sign(fract(rot.y) - 0.5)) * stitch * 0.25;
+    } else if (pt == 7) {
+      // 7: Chevron / Herringbone Zigzag
+      float zig = abs(fract(puv.x) - 0.5) * 2.0;
+      float v = fract(puv.y * 1.4 + zig * 0.85);
+      float aa = clamp(fwidth(puv.y * 1.4) * 1.2, 0.01, 0.08);
+      float chev = (1.0 - smoothstep(0.28 - aa, 0.28 + aa, abs(v - 0.5))) * patBodyMask;
+      patBoost = chev * 0.46 * uPatternStrength;
+      patColorMix = chev * 0.72 * uPatternStrength;
+      patNormal = vec2(0.0, sin(v * PI2) * 0.35 * uPatternStrength * patBodyMask);
+    } else if (pt == 8) {
+      // 8: Heart Motif Jacquard
+      vec2 hp = puv;
+      hp.x += 0.5 * mod(floor(hp.y), 2.0);
+      vec2 f = (fract(hp) - 0.5) * 2.8;
+      f.y += 0.35;
+      float dH = sdHeart(f);
+      float aa = clamp(pFw * 1.4, 0.02, 0.14);
+      float hMask = (1.0 - smoothstep(-aa, aa, dH)) * patBodyMask;
+      patBoost = hMask * 0.68 * uPatternStrength;
+      patColorMix = hMask * 0.9;
+      patNormal = -f * hMask * 0.25;
+    } else if (pt == 9) {
+      // 9: Floral Lace & Botanical Vine Jacquard (delicate openwork + dense petals!)
+      vec2 fp = puv * 0.85;
+      fp.x += 0.5 * mod(floor(fp.y), 2.0);
+      vec2 f = fract(fp) - 0.5;
+      float r0 = length(f);
+      float a0 = atan(f.y, f.x);
+      float flower = 1.0 - smoothstep(0.18, 0.23, r0 - 0.095 * cos(a0 * 5.0));
+      float centerHole = 1.0 - smoothstep(0.045, 0.07, r0);
+      float vine = 1.0 - smoothstep(0.03, 0.06, abs(f.x - 0.22 * sin(fp.y * PI2)));
+      float leaves = (1.0 - smoothstep(0.06, 0.10, length(vec2((abs(f.x) - 0.26) * 1.4, abs(f.y) - 0.22))));
+      float motif = clamp(max(flower * (1.0 - centerHole * 0.65), max(vine * 0.85, leaves * 0.85)), 0.0, 1.0);
+      // Fine tulle net background behind floral motifs
+      vec2 tRot = vec2(puv.x * 4.0 + puv.y * 4.0, puv.x * 4.0 - puv.y * 4.0);
+      float tulle = 1.0 - smoothstep(0.08, 0.18, min(abs(fract(tRot.x) - 0.5), abs(fract(tRot.y) - 0.5)));
+      float laceTotal = max(motif, tulle * 0.38);
+      patAlpha = mix(1.0, mix(0.26, 1.0, laceTotal), patBodyMask * uPatternStrength);
+      patBoost = motif * 0.65 * uPatternStrength * patBodyMask;
+      patColorMix = motif * 0.80 * patBodyMask;
+      patNormal = vec2(cos(a0 * 5.0), sin(a0 * 5.0)) * flower * 0.35 * patBodyMask;
+    } else if (pt == 10) {
+      // 10: Celestial Stars & Constellation Dust
+      vec2 sp = puv;
+      vec2 si = floor(sp);
+      vec3 sh = hash32(si + 11.7);
+      vec2 f = fract(sp) - 0.5 - (sh.xy - 0.5) * 0.35;
+      float sz = 0.14 + 0.12 * sh.z;
+      float starM = (1.0 - smoothstep(-0.02, 0.03, sdStar4(f, sz))) * step(0.32, sh.z) * patBodyMask;
+      float microDot = (1.0 - smoothstep(0.04, 0.07, length(fract(sp * 2.0 + 0.3) - 0.5))) * 0.6 * patBodyMask;
+      patBoost = (starM * 0.78 + microDot * 0.35) * uPatternStrength;
+      patColorMix = max(starM, microDot * 0.6);
+      patCrystal = starM * 1.6;
+    } else if (pt == 11) {
+      // 11: Houndstooth / Micro-Check Jacquard
+      vec2 cp = fract(puv);
+      float c1 = step(0.5, cp.x) * step(0.5, cp.y);
+      float c2 = step(cp.x, 0.5) * step(cp.y, 0.5);
+      float diag = step(0.5, fract(cp.x + cp.y));
+      float tooth = clamp(c1 + c2 * 0.25 + (1.0 - c1) * (1.0 - c2) * diag * 0.85, 0.0, 1.0) * patBodyMask;
+      patBoost = tooth * 0.45 * uPatternStrength;
+      patColorMix = tooth * 0.88 * uPatternStrength;
+    } else if (pt == 12) {
+      // 12: Sculptural Cable Knit (braided vertical ribs for winter/JK knits)
+      vec2 kp = vec2(puv.x, puv.y * 0.65);
+      float colId = floor(kp.x);
+      float fx = fract(kp.x) - 0.5;
+      float braid1 = 0.18 * sin(kp.y * PI2);
+      float braid2 = -braid1;
+      float dB1 = abs(fx - braid1), dB2 = abs(fx - braid2);
+      float h1 = sqrt(max(0.0, 1.0 - pow(min(1.0, dB1 / 0.17), 2.0)));
+      float h2 = sqrt(max(0.0, 1.0 - pow(min(1.0, dB2 / 0.17), 2.0)));
+      float over = step(0.0, cos(kp.y * PI2));
+      float cableH = max(h1 * (0.85 + 0.15 * over), h2 * (1.0 - 0.15 * over));
+      float sideRib = 0.5 + 0.5 * cos(fx * PI2 * 3.0);
+      float knitH = mix(sideRib * 0.45, cableH, mod(colId, 2.0));
+      patBoost = knitH * 0.38 * uPatternStrength * patBodyMask;
+      patNormal = vec2((fx - braid1) * h1 * 2.4 + (fx - braid2) * h2 * 2.4, cos(kp.y * PI2) * (h1 - h2) * 0.9) * uPatternStrength * patBodyMask;
+    } else if (pt == 13) {
+      // 13: Rhinestone / Crystal Studded Grid (ultra-bright faceted diamonds!)
+      vec2 rp = puv;
+      rp.x += 0.5 * mod(floor(rp.y), 2.0);
+      vec2 f = fract(rp) - 0.5;
+      float dR = length(f);
+      float aa = clamp(pFw * 0.85, 0.008, 0.05);
+      float gem = (1.0 - smoothstep(0.080 - aa, 0.080 + aa, dR)) * patBodyMask;
+      float facet = 0.65 + 0.35 * cos(atan(f.y, f.x) * 6.0 + uTime * 0.8);
+      patBoost = gem * 0.92;
+      patColorMix = gem;
+      patCrystal = gem * facet * 3.5 * uPatternStrength;
+      patNormal = -f * gem * 3.0;
+    } else if (pt == 14) {
+      // 14: Gothic Cross & Filigree Diamond Jacquard
+      vec2 gp = vec2(puv.x, puv.y * 0.65);
+      gp.x += 0.5 * mod(floor(gp.y), 2.0);
+      vec2 f = fract(gp) - 0.5;
+      float vBar = (1.0 - smoothstep(0.045, 0.068, abs(f.x))) * (1.0 - smoothstep(0.28, 0.32, abs(f.y)));
+      float hBar = (1.0 - smoothstep(0.045, 0.068, abs(f.y - 0.08))) * (1.0 - smoothstep(0.18, 0.22, abs(f.x)));
+      float crossM = max(vBar, hBar);
+      float frame = 1.0 - smoothstep(0.018, 0.036, abs(abs(f.x) + abs(f.y) - 0.48));
+      float gMask = clamp(max(crossM, frame * 0.65), 0.0, 1.0) * patBodyMask;
+      patBoost = gMask * 0.68 * uPatternStrength;
+      patColorMix = gMask * 0.90;
+      patNormal = vec2(f.x, f.y) * crossM * 0.6;
+    } else if (pt == 15) {
+      // 15: Spiral Ribbon / Criss-Cross Wrap
+      float sp1 = abs(fract(u1 * 2.0 + p.y * (uPatternScale * 0.65)) - 0.5);
+      float sp2 = abs(fract(-u1 * 2.0 + p.y * (uPatternScale * 0.65)) - 0.5);
+      float w = clamp(0.04 + uPatternStrength * 0.05, 0.025, 0.14);
+      float ribM = max(1.0 - smoothstep(w, w + 0.015, sp1), 1.0 - smoothstep(w, w + 0.015, sp2)) * patBodyMask;
+      patBoost = ribM * 0.72;
+      patColorMix = ribM * 0.92;
+      patNormal = vec2(0.0, sin(p.y * uPatternScale * 4.0) * ribM * 0.3);
+    }
+  }
+
+  // ---------------- specialized cuffs: Scalloped Lace / JK Stripes / Bow Trim / Faux Garter / Faux Thigh-High ----------------
+  if (uCuffType > 0.5) {
+    int ct = int(floor(uCuffType + 0.5));
+    if (ct == 1 && band > 0.01) {
+      // 1: Delicate French Chantilly Scalloped Floral Lace Top (1:1 aspect roses + fine tulle micro-net!)
+      float laceV = clamp((uCutY - p.y) / max(uBandWidth, 1e-4), 0.0, 1.0);
+      float laceTilesU = 20.0;
+      float laceRows = max(1.6, (uBandWidth / max(circ, 0.05)) * laceTilesU);
+      vec2 lu = vec2((ang / PI2 + 0.5) * laceTilesU, laceV * laceRows);
+      // Staggered brick layout for organic botanical roses
+      vec2 lBrick = lu;
+      lBrick.x += 0.5 * mod(floor(lBrick.y), 2.0);
+      vec2 lf = fract(lBrick) - 0.5;
+      float rL = length(lf), aL = atan(lf.y, lf.x);
+      // Fine 5-petal rose outline + delicate inner bud + swirling lace vines
+      float roseR = 0.25 + 0.075 * cos(aL * 5.0);
+      float roseOuter = (1.0 - smoothstep(0.032, 0.068, abs(rL - roseR))) * 0.95;
+      float roseFill = (1.0 - smoothstep(roseR - 0.02, roseR + 0.02, rL)) * 0.42;
+      float roseBud = 1.0 - smoothstep(0.045, 0.085, rL);
+      float vine = 1.0 - smoothstep(0.022, 0.052, abs(lf.x - 0.20 * sin(lBrick.y * PI2)));
+      float leaf = 1.0 - smoothstep(0.04, 0.08, length(vec2((abs(lf.x) - 0.30) * 1.4, abs(lf.y) - 0.24)));
+      float motif = clamp(max(max(roseOuter, roseFill + roseBud * 0.55), max(vine * 0.72, leaf * 0.75)), 0.0, 1.0);
+      // Fine sheer Chantilly diamond tulle mesh behind the embroidered flowers
+      vec2 tu = vec2(lu.x * 5.5 + lu.y * 5.5, lu.x * 5.5 - lu.y * 5.5);
+      float tulle = 1.0 - smoothstep(0.07, 0.17, min(abs(fract(tu.x) - 0.5), abs(fract(tu.y) - 0.5)));
+      // Clean top scalloped picot edge + smooth lower elastic transition seam
+      float topPicot = 1.0 - smoothstep(0.0, 0.09, distTop / max(uBandWidth, 1e-4));
+      float bottomHem = smoothstep(0.86, 0.96, laceV);
+      float laceDensity = clamp(max(motif, max(tulle * 0.42, max(topPicot * 0.85, bottomHem * 0.78))), 0.0, 1.0);
+      patAlpha = mix(patAlpha, mix(0.14, 0.96, laceDensity), band);
+      patBoost = max(patBoost, laceDensity * 0.46 * band);
+      cuffColorMix = max(cuffColorMix, laceDensity * 0.45 * band);
+      patNormal += vec2(cos(aL * 5.0), sin(aL * 5.0)) * roseOuter * 0.28 * band;
+    } else if (ct == 2 && band > 0.01) {
+      // 2: JK / Athletic Varsity Stripes inside the upper cuff
+      float fTop = distTop / max(uBandWidth, 1e-4);
+      float s1 = smoothstep(0.16, 0.20, fTop) * (1.0 - smoothstep(0.32, 0.36, fTop));
+      float s2 = smoothstep(0.46, 0.50, fTop) * (1.0 - smoothstep(0.62, 0.66, fTop));
+      float s3 = step(0.65, uPatternStrength) * smoothstep(0.76, 0.80, fTop) * (1.0 - smoothstep(0.88, 0.92, fTop));
+      float jk = clamp(s1 + s2 + s3, 0.0, 1.0) * band;
+      cuffColorMix = max(cuffColorMix, jk);
+      patBoost = max(patBoost, jk * 0.65);
+    } else if (ct == 3 && band > 0.01) {
+      // 3: Satin Bow & Ribbon Trim Cuff (symmetrical front-outer bow + ribbon trim band)
+      float fTop = distTop / max(uBandWidth, 1e-4);
+      float trimLine = smoothstep(0.38, 0.44, fTop) * (1.0 - smoothstep(0.56, 0.62, fTop)) * band;
+      float bowAng = side > 0.0 ? PI * 0.36 : PI * 0.64;
+      float bowArc = mod(ang - bowAng + PI, PI2) - PI;
+      vec2 bp2 = vec2(bowArc * rLen, (fTop - 0.48) * uBandWidth) / max(uBandWidth * 0.52, 1e-4);
+      float wingIn = 1.0 - smoothstep(0.18, 0.25, abs(bp2.y) - abs(bp2.x) * 0.45);
+      float bowWings = wingIn * (1.0 - smoothstep(0.75, 0.96, abs(bp2.x))) * (1.0 - smoothstep(0.45, 0.60, abs(bp2.y)));
+      float bowKnot = 1.0 - smoothstep(0.18, 0.26, length(bp2));
+      // Subtle ribbon tails dipping below the knot
+      float tails = (1.0 - smoothstep(0.08, 0.14, abs(abs(bp2.x) - max(0.0, bp2.y) * 0.48)))
+                  * step(0.12, bp2.y) * (1.0 - smoothstep(0.72, 0.92, bp2.y));
+      float bow = clamp(max(max(bowWings, bowKnot), tails * 0.9), 0.0, 1.0) * band;
+      cuffColorMix = max(cuffColorMix, max(trimLine * 0.85, bow));
+      patBoost = max(patBoost, max(trimLine * 0.50, bow * 0.82));
+    } else if (ct == 4 || ct == 5) {
+      // 4: Faux Garter Suspender Tights | 5: Faux Thigh-High Illusion Tights
+      // Uses uStyleLineY (controlled by the Length slider!) as the opaque lower boundary!
+      float lineY = uStyleLineY;
+      float aboveLine = smoothstep(lineY - 0.0025, lineY + 0.0025, p.y);
+      fauxUpperSheer = aboveLine * (1.0 - pantyMask);
+      // Decorative opaque thigh cuff band right below lineY
+      float fauxCuff = (1.0 - aboveLine) * smoothstep(lineY - uBandWidth, lineY - uBandWidth + 0.003, p.y);
+      patBoost = max(patBoost, fauxCuff * 0.55);
+      cuffColorMix = max(cuffColorMix, fauxCuff * 0.35);
+      // Keep lower-leg patterns cleanly below uStyleLineY so upper thigh stays sheer!
+      patAlpha = mix(patAlpha, 1.0, fauxUpperSheer);
+      patColorMix *= (1.0 - fauxUpperSheer);
+      if (ct == 4 && aboveLine > 0.01) {
+        // Vertical garter suspender straps rising symmetrically up front (+PI/2) and back (-PI/2) of thigh!
+        float frontStr = abs(mod(ang - PI * 0.5 + PI, PI2) - PI) * rLen;
+        float backStr = abs(mod(ang + PI * 0.5 + PI, PI2) - PI) * rLen;
+        float strapW = uRefRadius * 0.14;
+        float strap = max(1.0 - smoothstep(strapW * 0.75, strapW, frontStr), 1.0 - smoothstep(strapW * 0.75, strapW, backStr));
+        if (uPatternStrength > 0.7) {
+          float offS = uRefRadius * 0.42;
+          float s2 = 1.0 - smoothstep(strapW * 0.65, strapW * 0.9, abs(frontStr - offS));
+          strap = max(strap, s2);
+        }
+        strap *= aboveLine * (1.0 - pantyMask * 0.4);
+        fauxUpperSheer *= (1.0 - strap);
+        patBoost = max(patBoost, strap * 0.85);
+        cuffColorMix = max(cuffColorMix, strap * 0.88);
+      }
+    }
+  }
+
+  // ---------------- vintage back-seam, Cuban heel, & side tuxedo stripe ----------------
+  if (uSeamType > 0.5) {
+    int st = int(floor(uSeamType + 0.5));
+    float backArc = abs(mod(ang + PI * 0.5 + PI, PI2) - PI) * rLen;
+    float seamW = max(uRefRadius * 0.036, 0.0014);
+    if (st == 1 || st == 2 || st == 3) {
+      float lineM = (1.0 - smoothstep(seamW * 0.65, seamW * 1.25, backArc)) * (1.0 - pantyMask);
+      if (st == 2) {
+        // Classic 1950s Cuban Heel stepped trapezoid at the back of the ankle/heel
+        float hFrac = clamp((p.y - uFootY * 0.25) / max(uFootY * 1.15, 0.02), 0.0, 1.0);
+        float heelW = mix(uRefRadius * 0.52, seamW * 2.2, smoothstep(0.0, 1.0, hFrac));
+        float step1 = step(p.y, uFootY * 1.38) * (1.0 - smoothstep(heelW * 0.88, heelW, backArc));
+        lineM = max(lineM, step1);
+      } else if (st == 3) {
+        // Dotted / miniature-bow accents spaced rhythmically along the back seam
+        float dotPhase = fract(p.y * (16.0 / max(uLegLen, 0.2))) - 0.5;
+        float seamDot = 1.0 - smoothstep(seamW * 2.2, seamW * 3.0, length(vec2(backArc, dotPhase * uLegLen * 0.062)));
+        lineM = max(lineM, seamDot * (1.0 - pantyMask));
+      }
+      seamMask = lineM;
+    } else if (st == 4) {
+      // Sleek outer-side tuxedo stripe (outer side = +X on left leg, -X on right leg)
+      float outerAng = side > 0.0 ? 0.0 : PI;
+      float sideArc = abs(mod(ang - outerAng + PI, PI2) - PI) * rLen;
+      seamMask = (1.0 - smoothstep(seamW * 1.8, seamW * 2.6, sideArc)) * (1.0 - pantyMask);
+    }
+  }
+
+  // Apply sculpted pattern normal perturbation
+  if (dot(patNormal, patNormal) > 1e-6) {
+    N = normalize(N + (T * patNormal.x + B * patNormal.y) * 0.45);
+  }
+
   float nv = max(dot(N, V), 0.035);
 
   // ---------------- Beer-Lambert sheer optical coverage ----------------
   float totalStretch = clamp(vStretch * uStretchFade + liveStretch * 0.78 + vLift * 0.22 + vPress * 0.14, 0.0, 0.90);
   float base = uDenier * (1.0 - totalStretch * 0.68);
+  // Faux thigh-high / faux garter makes the upper thigh ultra-sheer (~10D)
+  base = mix(base, min(base, 0.16), fauxUpperSheer);
 
   // Weave micro-contrast & pore opening under high pull stretch
   float poreOpen = clamp(liveStretch * 0.62 + vLift * 0.42, 0.0, 0.78);
@@ -599,13 +992,14 @@ void main() {
   float openMesh = smoothstep(poreOpen * 0.52, poreOpen * 0.52 + 0.46, yarnH);
   base *= mix(knitMod, openMesh * 1.15, clamp(poreOpen * 1.3, 0.0, 0.88));
 
-  // Foot, toe, panty brief, ankle crease bunching, & welt cuff thickening
+  // Foot, toe, panty brief, ankle crease bunching, welt cuff, lower hem, jacquard patterns, & seams
   base = mix(base, max(base, 0.62), footMask * uReinforce * 0.45);
   base = mix(base, max(base, 0.84), toeMask * uReinforce * 0.82);
   base = mix(base, max(base, 0.70), pantyMask);
   base = mix(base, uBandOpacity, band * 0.88);
   base = mix(base, min(0.97, uBandOpacity + 0.08), topEdgeLine);
-  base = clamp(base + creaseAO * 0.16, 0.0, 0.985);
+  base = mix(base, max(base, 0.88), lowerHem * 0.82);
+  base = clamp(base + creaseAO * 0.16 + patBoost * (1.0 - fauxUpperSheer * 0.85) + seamMask * 0.78, 0.0, 0.99);
 
   // Apply tear runs (warm-sheer short vertical fiber streaks + micro-weft) & live pre-rupture snag bars
   float ladderFactor = mix(0.14, 0.42, runRung);
@@ -617,6 +1011,8 @@ void main() {
   // Grazing-angle optical thickness (signature sheer stocking 3D contour!)
   float pathLen = 1.0 / pow(nv, uFresnelPower);
   float alpha = 1.0 - pow(1.0 - clamp(base, 0.0, 0.985), pathLen);
+  // Apply openwork pattern alpha cutout (fishnet / hexnet / scalloped lace top!)
+  alpha *= patAlpha;
 
   // Mid-air pulled cloth is delicate & translucent when viewed face-on, crisp at fold edges
   if (vLift > 0.015) {
@@ -624,8 +1020,8 @@ void main() {
     alpha *= mix(1.0, airThin, clamp(vLift * 3.0, 0.0, 0.88));
   }
 
-  // Frost boundary rim (crisp dense silhouette contour)
-  float boundary = pow(clamp(1.0 - nv / 0.26, 0.0, 1.0), 1.85) * uFrostBoundary;
+  // Frost boundary rim (crisp dense silhouette contour, suppressed inside open fishnet holes)
+  float boundary = pow(clamp(1.0 - nv / 0.26, 0.0, 1.0), 1.85) * uFrostBoundary * patAlpha;
   alpha = clamp(alpha + boundary * 0.26 * (1.0 - holeMask), 0.0, 0.988);
 
   // Cut out holes, keeping stray bridging threads and subtle lip contact shadow
@@ -646,8 +1042,19 @@ void main() {
   vec3 amb = mix(uGroundColor, uSkyColor, N.y * 0.5 + 0.5);
   vec3 lightDiff = amb + uKeyColor * d1 + uFillColor * d2 + uRimColor * d3 * 0.22;
 
-  // Base yarn albedo (darkens slightly in bunched tear rims / crease troughs; lightens under stretch)
+  // Base yarn albedo with vertical ombré gradient, pattern accents, cuffs, seams & iridescence
   vec3 fabric = uColor;
+  if (uGradient > 0.001) {
+    float gT = smoothstep(uFootY * 0.7, max(uCrotchY, uFootY + 0.1), p.y);
+    fabric = mix(fabric, uColorTop, gT * uGradient);
+  }
+  fabric = mix(fabric, uPatternColor, clamp(patColorMix, 0.0, 1.0));
+  fabric = mix(fabric, uBandColor, clamp(cuffColorMix, 0.0, 1.0));
+  fabric = mix(fabric, uSeamColor, clamp(seamMask, 0.0, 1.0));
+  if (uIridescent > 0.001) {
+    vec3 irid = 0.5 + 0.5 * cos(6.28318 * (vec3(0.0, 0.33, 0.67) + (1.0 - nv) * 0.85 + p.y * 0.6));
+    fabric = mix(fabric, mix(fabric, irid, 0.55), uIridescent * (0.35 + 0.65 * pow(1.0 - nv, 1.4)));
+  }
   fabric = mix(fabric, vec3(0.92), clamp(totalStretch * uStretchLighten, 0.0, 0.65));
   fabric *= (1.0 - rimMask * 0.16 - creaseAO * 0.20 - innerShadow * 0.20);
   vec3 col = fabric * lightDiff;
@@ -716,8 +1123,17 @@ void main() {
     spec += glintCol * glint * uPearlGlintStrength * 4.2 * bandMatte;
   }
 
-  // Mask specular cleanly out of open torn holes
-  spec *= holeCut;
+  // Add faceted rhinestone / star crystal glints + mask specular cleanly out of open net & torn holes
+  if (patCrystal > 0.001) {
+    vec3 Hc = normalize(L1 + V);
+    float cSpec = 0.45 + 1.8 * pow(max(dot(N, Hc), 0.0), 32.0);
+    spec += (uPatternColor + vec3(0.55)) * patCrystal * cSpec;
+  }
+  if (uIridescent > 0.001) {
+    vec3 iridSpec = 0.5 + 0.5 * cos(6.28318 * (vec3(0.0, 0.33, 0.67) + (1.0 - nv) * 1.1));
+    spec += iridSpec * pow(1.0 - nv, 2.2) * uIridescent * 0.55 * (0.3 + 0.7 * d1);
+  }
+  spec *= holeCut * patAlpha;
   spec *= (1.0 - innerShadow * 0.8);
 
   // ---------------- optical compositing ----------------
