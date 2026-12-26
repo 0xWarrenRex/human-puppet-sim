@@ -44,6 +44,12 @@ npm run dev
 3. 切回 `1`，拉起沾有水珠的布面再松手。水珠随网格移动，大幅回弹时部分水珠会脱落。按 `2` 在水珠下方撕开破口，观察它滑到缺口后掉落。
 4. 按 `C` 清空液体并停止滴落，按 `R` 单独修复破洞。右侧「液滴与湿痕」可调新液滴大小、流速、每秒滴数和湿痕消退时间。
 
+**实时调整粘稠度**　按 `4` 后拖动底部「粘稠度」滑块，或展开右侧「液滴与湿痕」。两处同步，范围为 0%–100%。50% 保留原始设置，向左滑动时水珠流得更快，向右滑动时液体更稠，湿痕更集中，回弹时更容易出现拉丝。三种液体共用此设置，调整会即时影响布面上已有的水珠。按 `C` 清空液体会保留当前粘稠度。
+
+![相同起点和液滴大小下的 10%、50%、90% 粘稠度对比](docs/images/viscosity.jpg)
+
+插件使用 `stockings.liquid.options.viscosity = 80` 设置相对粘稠度。数值用于调节模拟效果，不对应物理单位。
+
 「新液滴大小」为相对倍率。默认值 `1.0` 使用细小水珠，设为 `0.5` 可让小液滴附着在布面，再在同一位置补滴使其下滑。连续滴在同一点时，汇合后的液滴有大小上限，多余液体会加深湿痕。
 
 在演示页地址后加 `?view=4&liquid=water&rain=1` 可直接进入清水微距。将 `water` 换成 `red` 或 `milk` 可改用深红或乳白液体。插件中设置 `interaction.mode = 'liquid'` 即可启用，使用 `stockings.liquid.options` 调参，调用 `stockings.liquid.clear()` 清空。
@@ -246,6 +252,8 @@ Reload an open offline demo after replacing the file. The upper-right panel show
 [Water close-up](docs/images/water.jpg) · [Red dye](docs/images/red.jpg) · [Milky fluid](docs/images/milk.jpg) · [Pulled fabric](docs/images/wet-pull.jpg)
 
 Press `4` and select a liquid in the bottom toolbar. Click the fabric to add a drop, hold to keep feeding it or drag to scatter drops. Use View 05 for a close-up. Press `L` for overhead flow near the last placement. Switch to `1` to pull the wet fabric or `2` to open a tear beneath a drop. Press `C` to clear liquid and stop the emitter. Press `R` to repair tears separately. The liquid panel (液滴与湿痕) controls size, speed, emission rate and drying time.
+
+**Live viscosity** — Use the bottom slider in Drop mode or the synchronized liquid panel control. The relative scale runs from 0 to 100, with 50 matching the original response. Lower values flow faster. Higher values leave a denser trail and sustain a filament on recoil. The setting applies to all three liquid types and existing surface drops. Clearing the liquid preserves the setting. Use `stockings.liquid.options.viscosity = 80` in code. [Compare 10%, 50% and 90%](docs/images/viscosity.jpg).
 
 The size control is a multiplier for new drops. Start at `1.0` for small running beads or `0.5` for pinned droplets. Feed the same spot to start a run. Merged drops have a size limit and excess liquid strengthens the wet trail.
 

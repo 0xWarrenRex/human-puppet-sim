@@ -599,6 +599,22 @@ function updateStats() {
 
 // ------------------------------------------------------------------ GUI
 const liquidBar = document.getElementById('liquidBar');
+const viscosity = document.getElementById('viscosity');
+const viscosityValue = document.getElementById('viscosityValue');
+let viscosityControl;
+
+function syncViscosity() {
+  const value = stockings.liquid.options.viscosity;
+  viscosity.value = value;
+  viscosityValue.value = value + '%';
+}
+
+viscosity.addEventListener('input', () => {
+  stockings.liquid.options.viscosity = viscosity.valueAsNumber;
+  viscosityControl.updateDisplay();
+  syncViscosity();
+});
+
 const topbar = document.getElementById('topbar');
 new ResizeObserver(() => {
   document.getElementById('help').style.top = (topbar.getBoundingClientRect().bottom+10)+'px';
@@ -609,6 +625,7 @@ function syncLiquidBar() {
   const show = interaction.mode === 'liquid' || o.auto;
   document.body.classList.toggle('liquid-tools',show);
   liquidBar.hidden = !show;
+  syncViscosity();
   for (const b of liquidBar.querySelectorAll('[data-fluid]')) {
     b.setAttribute('aria-pressed',String(o.type===b.dataset.fluid));
   }
@@ -815,6 +832,7 @@ function buildGUI() {
   const P = interaction.params;
   const fluid = gui.addFolder('液滴与湿痕');
   const o = stockings.liquid.options;
+  viscosityControl = fluid.add(o,'viscosity',0,100,1).name('粘稠度 (%)').onChange(syncViscosity);
   fluid.add(o,'size',0.45,2.0,0.05).name('新液滴大小');
   fluid.add(o,'speed',0.2,2.5,0.05).name('流动速度');
   fluid.add(o,'rate',1,15,1).name('每秒滴数');
@@ -910,7 +928,7 @@ addEventListener('keydown', (e) => {
     styleBrowser.setOpen(false);
     return;
   }
-  if (e.target && ['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName)) return;
+  if (e.target !== viscosity && e.target && ['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName)) return;
   if (e.key === '1') setInteractionMode('pull');
   if (e.key === '2') setInteractionMode('tear');
   if (e.key === '3') setInteractionMode('press');

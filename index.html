@@ -267,6 +267,23 @@
       background: transparent; color: #d3e3ec; padding: 6px 10px; cursor: pointer;
       font: 600 12px system-ui,sans-serif; border: 1px solid transparent; border-radius: 6px;
     }
+    #viscosityControl {
+      display: flex; gap: 8px; align-items: center; padding: 0 10px;
+      font: 600 12px system-ui, sans-serif; color: #d3e3ec;
+      border-inline: 1px solid #7897aa42;
+    }
+    #viscosity { width: 100px; margin: 0; accent-color: #87cde9; cursor: pointer; }
+    #viscosityValue { width: 35px; text-align: right; font-variant-numeric: tabular-nums; color: #a4daf0; }
+    @media (max-width: 1120px) {
+      body.liquid-tools { --liquid-space: 76px; }
+      body.liquid-tools #views { bottom: var(--liquid-space); }
+      body.liquid-tools .lil-gui.root { max-height: calc(100% - var(--liquid-space)); }
+    }
+    @media (max-width: 600px) {
+      #viscosityControl { order: 1; flex-basis: 100%; border: 0; min-height: 32px; }
+      #viscosity { flex: 1; }
+      body.liquid-tools { --liquid-space: 108px; }
+    }
     #liquidBar button:hover { background: #263d4c; }
     #liquidBar [aria-pressed="true"] { background: #274e64; border-color: #78b5d5; color: white; }
     #liquidBar [data-fluid]::before {
@@ -283,7 +300,6 @@
     @media (max-width: 860px) {
       #topbar { max-width: calc(100vw - 32px); }
       #topbar button, #liquidBar button { padding: 6px 7px; }
-      body.liquid-tools #views { bottom: 76px; }
       #modes { flex-wrap: wrap; }
     }
   </style>
@@ -348,6 +364,11 @@
     <button data-fluid="water" aria-pressed="true">清水</button>
     <button data-fluid="red" aria-pressed="false">深红</button>
     <button data-fluid="milk" aria-pressed="false">乳白</button>
+    <div id="viscosityControl" title="向左更稀，向右更稠。50% 为默认值">
+      <label for="viscosity">粘稠度</label>
+      <input id="viscosity" type="range" min="0" max="100" step="1" value="50" />
+      <output id="viscosityValue" for="viscosity">50%</output>
+    </div>
     <button id="rain" aria-pressed="false" title="从上方持续滴落 (L)">上方滴落</button>
     <button id="dry" title="清除水珠和湿痕，停止滴落 (C)">清空</button>
   </div>

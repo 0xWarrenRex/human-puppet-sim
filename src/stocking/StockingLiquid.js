@@ -19,7 +19,7 @@ export class StockingLiquid {
   constructor(system) {
     this.sys = system;
     this.drops = [];
-    this.options = { type:'water', size:1, speed:1, lifetime:16, rate:5, auto:false };
+    this.options = { type:'water', size:1, speed:1, viscosity:50, lifetime:16, rate:5, auto:false };
     this.source = { side:1, u:0.25 };
     this.debt=0;
     this.timer=0;
@@ -83,7 +83,7 @@ export class StockingLiquid {
     d.velocity.y-=d.speed*this.length;
   }
 
-  _advance(d,dt) {
+  _advance(d,dt,drag,thickness) {
     const s=this.sys, L=this.length;
     d.age+=dt;
     if (d.free) {
@@ -96,7 +96,7 @@ export class StockingLiquid {
     if (d.flight>0) {
       d.flight=Math.max(0,d.flight-dt);
       if (d.flight>0) return true;
-      d.speed=0.07+0.105*d.r/d.base;
+      d.speed=(0.07+0.105*d.r/d.base)/drag;
     }
     if (s.isInHole(d.bind,d.side) || d.bind.y<s.info.footY) {
       this._detach(d);
@@ -118,8 +118,8 @@ export class StockingLiquid {
     const pulse=Math.sin(d.seed+d.age*4.2+18*h);
     // Alternating stick and slip is most visible for small, slow water beads.
     const slip=THREE.MathUtils.smoothstep(ease+0.19*pulse,0.015,0.38);
-    const target=MOBILITY[d.kind]*0.225*ease*slip*(0.82+0.34*pulse)*this.options.speed;
-    d.speed+=(target-d.speed)*(1-Math.exp(-dt*(target<d.speed ? 12 : 7)));
+    const target=MOBILITY[d.kind]*0.225*ease*slip*(0.82+0.34*pulse)*this.options.speed/drag;
+    d.speed+=(target-d.speed)*(1-Math.exp(-dt*drag*(target<d.speed ? 12 : 7)));
     const drift=0.07*Math.sin(53*h+track)+0.054*Math.cos(126*h-d.seed);
     d.slide+=(clamp(gu,-2.5,2.5)+drift/d.circ-d.slide)*(1-Math.exp(-dt*13));
     const du=d.slide*d.speed*dt, dh=clamp(gh,-1.3,1.3)*d.speed*dt;
@@ -131,8 +131,9 @@ export class StockingLiquid {
       const contour=s.cloth._sampleLegRadius(d.side>0 ? 1 : 0,d.bind.y,d.u*Math.PI*2);
       d.circ+=(clamp(2*Math.PI*contour/s.info.legLen,0.18,0.9)-d.circ)*dt*14;
       const width=d.r*(d.kind===0 ? 0.65 : 0.46)*(0.93+0.15*Math.sin(104*h+d.seed)+0.08*Math.cos(224*h-track));
-      const flow=clamp(d.speed*9,0,1);
-      this.film.stroke(d,u,h,width, FILM[d.kind]*(0.45+0.55*flow)+d.runoff);
+      const flow=clamp(d.speed*drag*9,0,1);
+      const deposit=FILM[d.kind]*(0.45+0.55*flow)*(1+0.35*thickness);
+      this.film.stroke(d,u,h,width*(1+0.15*thickness),Math.min(255,deposit+d.runoff));
       d.runoff*=Math.exp(-dist*40);
       d.r-=dist*d.base*(d.kind===0 ? 0.63 : 0.39);
     }
@@ -171,6 +172,10 @@ export class StockingLiquid {
     if (!this.options.auto && !this.drops.length && !this.film?.active.size && !this.film?.contacts.length) return;
     this._prepare();
     dt=clamp(dt,0,0.1);
+    // Relative viscosity: the midpoint preserves the original material response.
+    // Viscous drag acts only in contact, never on the free-flight gravity step.
+    const thickness=clamp((this.options.viscosity-50)/50,-1,1);
+    const drag=2**(thickness*(thickness>0 ? 2 : 1));
     // The film moves with the knit. When a stretched patch snaps back,
     // loose beads on the lifted section keep their momentum.
     if (this.wasPulled && !this.sys.cloth.grab) {
@@ -179,7 +184,8 @@ export class StockingLiquid {
         if (d.free || d.flight>0 || d.r<d.base*0.70 || d.lift<=this.sys.info.legLen*0.067) continue;
         this._detach(d);
         // A viscous bridge can survive on the largest bead. Smaller ones pinch off immediately.
-        if (d.kind===2 && (!thickest || d.r>thickest.r)) thickest=d;
+        const cohesive=thickness>0.4 || (d.kind===2 && thickness>-0.6);
+        if (cohesive && (!thickest || d.r>thickest.r)) thickest=d;
       }
       if (thickest) thickest.tether=true;
     }
@@ -192,17 +198,22 @@ export class StockingLiquid {
         this.timer=1/this.options.rate;
       }
       for (let i=this.drops.length-1;i>=0;i--) {
-        if (!this._advance(this.drops[i],STEP)) this.drops.splice(i,1);
+        if (!this._advance(this.drops[i],STEP,drag,thickness)) this.drops.splice(i,1);
       }
       this._merge();
     }
     for (const d of this.drops) {
       if (d.free) {
         // Follow the recoiling contact point only until the neck breaks.
-        if (d.tether && d.age<0.16) {
+        if (d.tether) {
+          d.bridgeLife=0.16+0.12*thickness;
+          if (d.age>=d.bridgeLife || this.sys.isInHole(d.bind,d.side)) {
+            d.tether=false;
+            continue;
+          }
           const falling=d.pos;
           d.pos=d.anchor;
-          if (!this.surface.sample(d) || d.anchor.distanceTo(falling)>0.23*this.length) d.tether=false;
+          if (!this.surface.sample(d) || d.anchor.distanceTo(falling)>(0.23+0.17*thickness)*this.length) d.tether=false;
           d.pos=falling;
         }
         continue;
@@ -217,7 +228,7 @@ export class StockingLiquid {
     }
     this.film.update(dt,this.options.lifetime,this.drops);
     this.uniforms.uWet.value=this.film.active.size || this.film.contacts.length ? 1 : 0;
-    this.beads.draw(this.drops,this.length);
+    this.beads.draw(this.drops,this.length,drag,thickness);
   }
 
   clear() {

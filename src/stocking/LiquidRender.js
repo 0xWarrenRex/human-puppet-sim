@@ -161,13 +161,15 @@ export class Beads {
     this.p = new THREE.Vector3();
   }
 
-  draw(drops, length) {
+  draw(drops, length, drag, thickness) {
     const mesh=this.mesh;
     this.inverse.copy(mesh.parent.matrixWorld).invert();
     let i=0;
     for (const d of drops) {
       const r = d.r*length;
-      const flow = Math.min(1,d.speed*4);
+      // A viscous neck elongates as the liquid slides. The bead radius
+      // stays independent of the viscosity setting.
+      const flow = Math.min(1,d.speed*drag*4*(1+0.45*thickness));
       const p=this.p.copy(d.pos);
       const x=this.x, y=this.y, z=this.z;
       if (d.free || d.flight>0) {
@@ -184,8 +186,8 @@ export class Beads {
       this.m.makeBasis(x,y,z).setPosition(p).premultiply(this.inverse);
       mesh.setMatrixAt(i,this.m);
       this.params.setXY(i++,d.kind,d.free || d.flight>0 ? 0.65 : 0.16+(d.kind===0 ? 0.38 : 0.76)*flow);
-      if (d.tether && d.age>0.001 && d.age<0.16) {
-        const w=r*0.15*(1-d.age/0.16);
+      if (d.tether && d.age>0.001) {
+        const w=r*(0.15+0.09*thickness)*(1-d.age/d.bridgeLife);
         y.subVectors(d.anchor,p).multiplyScalar(0.52);
         if (y.lengthSq()<1e-10) continue;
         x.set(0,0,1);

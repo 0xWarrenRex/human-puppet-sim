@@ -163,3 +163,55 @@ test('a tiny bead pins, then runs when fed without leaving oversized drops',()=>
   assert.equal(l.drops.length,1);
   assert.ok(d.h<original && d.r<0.0036 && l.film.active.size>0);
 });
+
+test('viscosity slows contact flow without changing the initial size of any liquid',()=>{
+  assert.equal(l.options.viscosity,50);
+  for(const type of ['water','red','milk']){
+    const data=[10,50,90].map(viscosity=>{
+      l.clear();
+      l.serial=0;
+      l.options.viscosity=viscosity;
+      const d=l.add(position(),1,type,1.24);
+      const radius=d.r, start=d.h;
+      tick(50);
+      return {radius, distance:start-d.h};
+    });
+    assert.equal(new Set(data.map(d=>d.radius)).size,1);
+    const [thin,normal,thick]=data.map(d=>d.distance);
+    assert.ok(thin>normal && normal>thick && thick>0, type);
+  }
+});
+
+test('changing viscosity affects an existing bead and clear preserves the setting',()=>{
+  const d=l.add(position(),1,'water',1.28);
+  l.options.viscosity=100;
+  tick(30);
+  const slow=d.speed;
+  l.options.viscosity=0;
+  tick(15);
+  assert.ok(d.speed>slow*2);
+  l.clear();
+  assert.equal(l.options.viscosity,0);
+});
+
+test('only a viscous drop forms a persistent filament on recoil',()=>{
+  for(const viscosity of [0,100]){
+    l.clear();
+    s.cloth.reset();
+    l.options.viscosity=viscosity;
+    const p=position();
+    const d=l.add(p,1,'milk',1.1);
+    assert.ok(s.cloth.beginGrab(p,new THREE.Vector3(1,0,0),1,s.getCutY()));
+    s.cloth.setGrabTarget(new THREE.Vector3(0.17*s.info.legLen,0,0));
+    tick(12);
+    s.cloth.releaseGrab(1);
+    tick(3);
+    assert.ok(d.free);
+    assert.equal(d.tether,viscosity===100);
+    const vy=d.velocity.y;
+    tick(12);
+    assert.ok(Math.abs(d.velocity.y-vy+9.81*0.2)<1e-6);
+    tick(8);
+    assert.equal(d.tether,false);
+  }
+});
