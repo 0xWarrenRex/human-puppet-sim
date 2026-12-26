@@ -8,7 +8,7 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import GUI from 'lil-gui';
 import { StockingSystem, StockingInteraction, STOCKING_PRESETS, STOCKING_TYPES, getStyleById } from './stocking/index.js';
-import { stockingVertex } from './stocking/shaders.js';
+import { stockingVertex, cutPars } from './stocking/shaders.js';
 import { createStyleBrowser } from './styleBrowser.js';
 
 const qs = new URLSearchParams(location.search);
@@ -404,10 +404,17 @@ function attachStockingToMesh(meshIdx, preserveCustom = true) {
     uniforms: stockings.uniforms,
     vertexShader: stockingVertex,
     fragmentShader: `
-      uniform float uCutY;
+      ${cutPars}
+      uniform float uCutY, uLegLen;
+      uniform vec4 uAxisL, uAxisR;
+      varying float vSide;
       varying vec3 vBind;
       void main() {
         if (vBind.y > uCutY) discard;
+        vec4 axis = vSide >= 0.0 ? uAxisL : uAxisR;
+        vec2 radial = vBind.xz - axis.xz - axis.yw * vBind.y;
+        float direction;
+        if (cutDistance(vBind.y, vSide, atan(radial.y, radial.x), uLegLen, direction) < 0.0) discard;
         gl_FragColor = vec4(0.05, 0.06, 0.08, 0.28);
       }
     `,

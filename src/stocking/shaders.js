@@ -9,6 +9,31 @@
 //  - Clustered organic tears with retracted dark bunched rims, bridging threads, & horizontal-rung ladders
 //  - Subtle thigh flesh compression under the elastic welt band
 
+export const MAX_CUTS = 12;
+export const cutPars = /* glsl */ `
+uniform int uCutCount;
+uniform vec4 uCuts[${MAX_CUTS}]; // lower edge, upper edge, side, recoil progress
+// Positive on intact cloth. A negative value is an empty ring, even on the back pass.
+float cutDistance(float y, float side, float angle, float legLen, out float direction) {
+  float nearest = 2.0;
+  direction = 0.0;
+  for (int i = 0; i < ${MAX_CUTS}; i++) {
+    if (i >= uCutCount) break;
+    vec4 cut = uCuts[i];
+    if (side * cut.z < 0.0) continue;
+    float signY = y > (cut.x + cut.y) * 0.5 ? 1.0 : -1.0;
+    float d = max(cut.x-y, y-cut.y) / legLen;
+    float a = angle + signY * 1.7 + cut.x / legLen;
+    d += (0.005*sin(2.0*a) + 0.002*sin(5.0*a) + 0.0006*sin(13.0*a)) * cut.w;
+    if (d < nearest) {
+      nearest = d;
+      direction = signY;
+    }
+  }
+  return nearest;
+}
+`;
+
 export const MAX_HOLES = 48;
 export const HOLE_TEXELS = 4; // 4 RGBA float texels per tear site
 export const HOLE_TEX_W = MAX_HOLES * HOLE_TEXELS;
@@ -140,6 +165,7 @@ void main() {
 // Stocking fragment shader
 // ---------------------------------------------------------------------------
 export const stockingFragment = /* glsl */ `
+${cutPars}
 #define MAX_HOLES ${MAX_HOLES}
 #define HOLE_TEXELS ${HOLE_TEXELS}
 #define HOLE_TEX_W ${HOLE_TEX_W}.0
@@ -351,11 +377,18 @@ void main() {
   float rLen = max(length(rel), 1e-4);
   vec2 dir = rel / rLen;
   float ang = atan(dir.y, dir.x);
+  float cutDirection;
+  float lip = cutDistance(p.y, side, ang, uLegLen, cutDirection);
+  if (lip < 0.0) discard;
+  // Gather yarn behind each moving lip. No bridge threads survive a full snap.
+  float roll = exp(-lip * 185.0);
+  float gather = exp(-lip * 45.0);
+  float yarnY = p.y - cutDirection * uLegLen * 0.012 * gather;
   float u1 = ang / PI2;
   float u2 = fract(atan(-dir.y, -dir.x) / PI2 + 0.5);
   float circ = PI2 * uRefRadius;
   // Physical arc-length coordinates (in bind units)
-  vec2 wc = vec2(ang * uRefRadius, p.y);
+  vec2 wc = vec2(ang * uRefRadius, yarnY);
 
   // ---------------- length cut, scalloped lace top, & foot/toe cut styles ----------------
   float effectiveCutY = uCutY;
@@ -614,7 +647,7 @@ void main() {
   float tilesV = tilesU * (1.0 / max(circ, 0.05));
   // Subtle UV stretch when pulled (opens the knit!)
   float liveStretch = clamp(vTension, 0.0, 1.4);
-  vec4 wSample = sampleCyl(uWeaveMap, dir, u1, u2, tilesU, p.y * tilesV);
+  vec4 wSample = sampleCyl(uWeaveMap, dir, u1, u2, tilesU, yarnY * tilesV);
   vec2 wN = (wSample.rg * 2.0 - 1.0);
   float yarnH = wSample.b;
   float yarnPhase = wSample.a;
@@ -633,15 +666,23 @@ void main() {
     creaseAO = max(creaseAO, wr.a * ankleMask * (1.0 - clamp(liveStretch, 0.0, 1.0)));
   }
 
-  // Compression at the bend. Keep the kneecap smooth and let tension iron out the folds.
+  // Three irregular, shallow folds confined to the back of the joint.
+  // Use the bind direction rather than the view or a repeating cylinder wave.
   float knee = (p.y - uKneeY) / uLegLen;
-  float kneeWeight = exp(-knee*knee*245.0) * smoothstep(0.28, 0.96, 1.0-vBindN.z);
-  float wrinkles = kneeWeight * (1.0-smoothstep(0.03,0.55,liveStretch+vLift));
-  float folds = (knee * 128.0 + 1.3 * dir.y + 0.18*sin(ang*4.0) + 0.22*sin(knee*128.0)) * PI2;
-  float foldFilter = 1.0-smoothstep(1.4,3.1,fwidth(folds));
-  float crease = (sin(folds) + .32*sin(1.57*folds)) * wrinkles * foldFilter * uWrinkleStrength * .021;
-  N = normalize(N + B * crease);
-  creaseAO = max(creaseAO, max(0.0, crease) * 2.5);
+  float backKnee = smoothstep(0.08, 0.84, -dir.y);
+  float relaxed = 1.0 - smoothstep(0.015, 0.34, liveStretch + vLift);
+  if (abs(knee) < 0.05 && backKnee > 0.0 && relaxed > 0.0) {
+    float across = dir.x * side;
+    float y = knee + 0.007 * across * across + 0.002 * across;
+    vec3 d = vec3(y + 0.014 - 0.003 * across, y, y - 0.010 - 0.004 * across)
+           / vec3(0.0036, 0.0044, 0.0029);
+    vec3 weight = vec3(0.46 - 0.22 * across, 1.0, 0.38 + 0.26 * across);
+    vec3 profile = exp(-d * d) * weight;
+    float strength = backKnee * relaxed * uWrinkleStrength / 9.0;
+    float slope = dot(d, profile) * 0.23 * strength;
+    N = normalize(N + B * slope);
+    creaseAO = max(creaseAO, dot(profile, vec3(0.18)) * strength);
+  }
 
   // Dynamic radiating tension folds tightly localized to the pulled cone edges & press dent
   if (uWrinkleStrength > 0.0) {
@@ -668,6 +709,12 @@ void main() {
     }
   }
 
+  if (lip < 0.06) {
+    float ridge = sin(lip * 490.0) * gather;
+    N = normalize(N + B * cutDirection * (ridge * 0.18 - roll * 0.29));
+    creaseAO = max(creaseAO, 0.32 * roll + 0.13 * abs(ridge));
+  }
+
   // Slight raised rolled-edge normal on tear rims
   if (rimMask > 0.01) {
     N = normalize(N + (T * rimGrad.x + B * rimGrad.y) * rimMask * 0.25);
@@ -686,7 +733,7 @@ void main() {
   // Seamless integer-wrapped cylindrical pattern UV (1:1 aspect ratio around leg, branch-cut-free fwidth!)
   float pTilesU = max(4.0, floor(uPatternScale + 0.5));
   float pU = (ang / PI2 + 0.5) * pTilesU;
-  float pV = (p.y / max(circ, 0.05)) * pTilesU;
+  float pV = (yarnY / max(circ, 0.05)) * pTilesU;
   vec2 puv = vec2(pU, pV);
   float pFw1 = length(fwidth(vec2(u1 * pTilesU, pV)));
   float pFw2 = length(fwidth(vec2(u2 * pTilesU, pV)));
@@ -1027,6 +1074,8 @@ void main() {
   float snagFactor = mix(0.96, 0.14, snagRung);
   base = mix(base, base * snagFactor, min(1.0, snagMask * 1.24) * (1.0 - band));
   base = clamp(base + runBorder * 0.105 + rimMask * 0.072, 0.0, 0.99);
+
+  base = mix(base, max(base, 0.9), 0.76 * roll + 0.17 * gather);
 
   // Grazing-angle optical thickness (signature sheer stocking 3D contour!)
   // A lifted sheet should transmit at grazing incidence, even along a crease.

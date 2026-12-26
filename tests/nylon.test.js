@@ -108,3 +108,67 @@ test('merges adjacent holes, keeps sides separate and bounds the texture', () =>
   assert.equal(system.uniforms.uHoleCount.value, MAX_HOLES);
   assert.ok(system.holeData.every(Number.isFinite));
 });
+
+test('oblique drag and recoil keep the cloth outside the local skin plane', () => {
+  const normal = new THREE.Vector3(0,0,1);
+  assert.ok(cloth.beginGrab(point(0.61, Math.PI / 2), normal, 1, system.getCutY()));
+  cloth.setGrabTarget(new THREE.Vector3(0.20, -0.045, 0.08).multiplyScalar(L));
+  for (let n = 0; n < 42; n++) {
+    if (n === 20) cloth.releaseGrab(0.48);
+    tick(1);
+    for (const id of cloth.activeParticles) {
+      let distance = 0;
+      for (let k = id * 3; k < id * 3 + 3; k++) {
+        distance += (cloth.pos[k] - cloth.restPos[k]) * cloth.restNor[k];
+      }
+      assert.ok(distance >= -1e-6 * L, 'skin intersection during frame ' + n);
+    }
+  }
+});
+
+test('a circumferential break retracts both lips, isolates force and restores the index on reset', () => {
+  const original = cloth.geo.index.array.slice();
+  const center = point(0.53);
+  system.addHole(center, 1, L * 0.025);
+  assert.equal(system.cuts.length, 0);
+  for (let n = 0; n < 14 && !system.cuts.length; n++) system.expandNearbyHole(center, 1);
+  assert.equal(system.cuts.length, 1);
+  const cut = system.cuts[0];
+  const { low, high } = cut;
+  tick(5);
+  assert.ok(cut.low < low && cut.high > high && !cut.done);
+  tick(30);
+  assert.ok(cut.done && system.isInHole(center, 1));
+  assert.ok(!system.isInHole(center, -1));
+  assert.equal(system.holes.length, 0);
+  assert.ok(cloth.geo.drawRange.count < original.length);
+  const normal = new THREE.Vector3(1,0,0);
+  assert.equal(cloth.beginGrab(center, normal, 1, system.getCutY()), false);
+  for (const sign of [1, -1]) {
+    const edge = sign > 0 ? cut.high : cut.low;
+    const pick = center.clone();
+    pick.y = edge + sign * L * 0.014;
+    assert.ok(cloth.beginGrab(pick, normal, 1, system.getCutY()));
+    cloth.setGrabTarget(normal.clone().multiplyScalar(0.1 * L));
+    tick(12);
+    assert.ok(cloth.activeParticles.every(id => sign * (cloth.restPos[3*id+1] - edge) >= 0));
+    cloth.reset();
+  }
+  system.clearHoles();
+  assert.equal(system.uniforms.uCutCount.value, 0);
+  assert.deepEqual(cloth.geo.index.array, original);
+  assert.equal(cloth.geo.drawRange.count, original.length);
+  assert.ok(cloth.beginGrab(center, normal, 1, system.getCutY()));
+});
+
+test('two legs separate independently, and reset during recoil cancels both breaks', () => {
+  system.addHole(point(0.49), 1, L * 0.15);
+  system.addHole(point(0.56), -1, L * 0.15);
+  tick(4);
+  assert.equal(system.cuts.length, 2);
+  system.clearHoles();
+  tick(60);
+  assert.equal(system.cuts.length, 0);
+  assert.equal(system.uniforms.uCutCount.value, 0);
+  assert.equal(system.uniforms.uHoleCount.value, 0);
+});

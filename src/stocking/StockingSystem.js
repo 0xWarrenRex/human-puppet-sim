@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { MAX_HOLES, HOLE_TEXELS, HOLE_TEX_W, deformPars, stockingVertex, stockingFragment } from './shaders.js';
+import { MAX_CUTS, MAX_HOLES, HOLE_TEXELS, HOLE_TEX_W, deformPars, stockingVertex, stockingFragment } from './shaders.js';
 import { STOCKING_PRESETS, STOCKING_TYPES, denierToOpacity } from './presets.js';
 import { tessellatePN } from './tessellate.js';
 import { createWeaveTexture, createWrinkleTexture } from './textures.js';
@@ -34,6 +34,7 @@ export class StockingSystem {
     }, options);
 
     this.holes = [];
+    this.cuts = [];
     this.type = this.options.type;
     this.length = this.options.length;
     this.params = {};
@@ -138,6 +139,8 @@ export class StockingSystem {
       const oldGeo = this.mesh.geometry;
       const newGeo = this._buildStockingGeometry();
       this.cloth = new StockingCloth(newGeo, this.info);
+      this.cloth.cuts = this.cuts;
+      this.cloth.trimCuts();
       this.mesh.geometry = newGeo;
       this.backMesh.geometry = newGeo;
       oldGeo.dispose();
@@ -470,6 +473,8 @@ export class StockingSystem {
 
       uHoleTex: { value: this.holeTex },
       uHoleCount: { value: 0 },
+      uCutCount: { value: 0 },
+      uCuts: { value: Array.from({ length: MAX_CUTS }, () => new THREE.Vector4()) },
       uTime: { value: 0 },
 
       // Pattern, cuff, seam, gradient, iridescence & cut style uniforms
@@ -543,6 +548,7 @@ export class StockingSystem {
   _createMeshes() {
     const geo = this._buildStockingGeometry();
     this.cloth = new StockingCloth(geo, this.info);
+    this.cloth.cuts = this.cuts;
 
     this.material = new THREE.ShaderMaterial({
       uniforms: this.uniforms,
@@ -774,6 +780,69 @@ varying float vStkIsLeg;`
     return { arcX, dy, dist: Math.hypot(arcX, dy), angA, angB, da, rMid: (rA + rB) * 0.5 };
   }
 
+  _crossesCut(side, a, b) {
+    return this.cuts.some(c => c.side === side && Math.min(a, b) <= c.high && Math.max(a, b) >= c.low);
+  }
+
+  // Once the remaining circumferential bridge is too narrow to carry
+  // tension, release both ends. Use the local radius, not a fixed screen size.
+  _checkSeparation(h) {
+    const I = this.info, L = I.legLen, y = h.center.y;
+    if (h.severed || h.r < L * 0.078 || y <= I.footY || y >= I.crotchY) return;
+    const ax = h.side > 0 ? I.axisL : I.axisR;
+    const radius = Math.hypot(h.center.x - ax.x - ax.y*y, h.center.z - ax.z - ax.w*y);
+    const width = h.r * h.aspect * 0.92;
+    if (width < Math.PI * radius * 0.77 && h.r < L * 0.145) return;
+    const reach = h.r * THREE.MathUtils.clamp(0.84 / Math.sqrt(0.92 * h.aspect), 0.78, 1.25);
+    let lower = Math.max(I.minY, y - reach - L * 0.061);
+    let upper = Math.min(this.getCutY() + L * 0.015, y + reach + L * 0.049);
+    // Coalesce nearby gaps so a couple of loose rows can't form a floating ring.
+    let low = y - L * 0.012, high = y + L * 0.012;
+    for (let k = this.cuts.length - 1; k >= 0; k--) {
+      const c = this.cuts[k];
+      if (c.side !== h.side || c.upper + L*0.025 < lower || c.lower - L*0.025 > upper) continue;
+      lower = Math.min(lower, c.lower);
+      upper = Math.max(upper, c.upper);
+      low = Math.min(low, c.low);
+      high = Math.max(high, c.high);
+      this.cuts.splice(k, 1);
+    }
+    if (this.cuts.length >= MAX_CUTS) return;
+    h.severed = true;
+    this.cuts.push({ side: h.side, low, high, fromLow: low, fromHigh: high, lower, upper, age: 0, done: false });
+    // A grab made before the break has constraints spanning the new gap.
+    if (this.cloth.grab?.side === h.side) this.cloth.reset();
+    this._retract(0);
+  }
+
+  _retract(dt) {
+    this.uniforms.uCutCount.value = this.cuts.length;
+    let finished = false;
+    for (let i = 0; i < this.cuts.length; i++) {
+      const c = this.cuts[i];
+      if (!c.done) {
+        c.age += dt;
+        // Fast initial recoil with a soft stop. The lower end lags slightly.
+        const ease = t => 1 - Math.pow(1 - Math.min(t, 1), 3);
+        c.low = THREE.MathUtils.lerp(c.fromLow, c.lower, ease(c.age / 0.39));
+        c.high = THREE.MathUtils.lerp(c.fromHigh, c.upper, ease(c.age / 0.32));
+        if (c.age >= 0.39) { c.done = true; finished = true; }
+      }
+      this.uniforms.uCuts.value[i].set(c.low, c.high, c.side, Math.min(1, c.age / 0.32));
+    }
+    if (finished) {
+      this.cloth.trimCuts();
+      for (let j = this.holes.length - 1; j >= 0; j--) {
+        const h = this.holes[j];
+        if (this.cuts.some(c => c.done && c.side === h.side && h.center.y >= c.low && h.center.y <= c.high)) {
+          this.holes.splice(j, 1);
+        }
+      }
+      this._linkSameWale();
+      this._writeHoles();
+    }
+  }
+
   /**
    * Coalesce nearby holes whose separating nylon bridge is too thin to survive hoop tension!
    * Cascades iteratively so clusters of 3–4 adjacent holes snap their thin membranes and merge
@@ -792,7 +861,7 @@ varying float vStkIsLeg;`
       mergedAny = false;
       for (let i = this.holes.length - 1; i >= 0; i--) {
         const other = this.holes[i];
-        if (other === cur) continue;
+        if (other === cur || other.severed || this._crossesCut(s, cur.center.y, other.center.y)) continue;
         if ((other.side >= 0 ? 1 : -1) !== s) continue;
 
         const d = this._legDelta(cur.center, other.center, s);
@@ -872,9 +941,9 @@ varying float vStkIsLeg;`
     // different leg radii and the +/- pi seam don't split a run in the middle.
     for (const a of this.holes) {
       a.links = [0, 0, 0, 0];
-      if (!a.ruptured) continue;
+      if (!a.ruptured || a.severed) continue;
       for (const b of this.holes) {
-        if (a === b || !b.ruptured || a.side !== b.side) continue;
+        if (a === b || !b.ruptured || b.severed || a.side !== b.side || this._crossesCut(a.side, a.center.y, b.center.y)) continue;
         const { arcX, dy, da } = this._legDelta(a.center, b.center, a.side);
         const gap = Math.abs(dy);
         const k = dy > 0 ? 0 : 2;
@@ -903,6 +972,7 @@ varying float vStkIsLeg;`
     const ax = hole.side > 0 ? I.axisL : I.axisR;
     for (const dir of [sign, -sign]) {
       const dy = dir * gap;
+      if (this._crossesCut(hole.side, y, y + dy)) continue;
       if (y + dy > top - hole.r || y + dy < bottom + hole.r) continue;
       const c = hole.center.clone();
       c.y += dy;
@@ -982,6 +1052,7 @@ varying float vStkIsLeg;`
     hole.satOpen = 0;
     hole.speed = Math.max(hole.speed, this.info.legLen * 0.28);
     const finalHole = this._coalesceHoles(hole);
+    this._checkSeparation(finalHole);
     this._linkSameWale();
     this._writeHoles();
     return finalHole;
@@ -1017,6 +1088,7 @@ varying float vStkIsLeg;`
     for (let i = this.holes.length - 1; i >= 0; i--) {
       const h = this.holes[i];
       if ((h.side >= 0 ? 1 : -1) !== s) continue;
+      if (h.severed || this._crossesCut(s, center.y, h.center.y)) continue;
       const d = this._legDelta(center, h.center, s).dist;
       const reach = Math.max(h.r * 2.1, I.legLen * 0.048);
       if (d < reach && d < bestD) { best = h; bestD = d; }
@@ -1031,6 +1103,7 @@ varying float vStkIsLeg;`
       best.downMax = Math.min(I.legLen * 0.20 * ls, best.downMax + I.legLen * 0.025 * boost * ls);
       best.speed = Math.max(best.speed, I.legLen * 0.24);
       this._coalesceHoles(best);
+      this._checkSeparation(best);
       this._linkSameWale();
       this._writeHoles();
     }
@@ -1039,6 +1112,11 @@ varying float vStkIsLeg;`
 
   clearHoles() {
     this.holes.length = 0;
+    if (this.cuts.length) {
+      this.cuts.length = 0;
+      this.uniforms.uCutCount.value = 0;
+      this.cloth.trimCuts();
+    }
     this._writeHoles();
   }
 
@@ -1062,6 +1140,7 @@ varying float vStkIsLeg;`
   }
 
   isInHole(p, side) {
+    if (this._crossesCut(side, p.y, p.y)) return true;
     const I = this.info;
     const ax = (y, s) => { const a = s >= 0 ? I.axisL : I.axisR; return [a.x + a.y * y, a.z + a.w * y]; };
     const [px, pz] = ax(p.y, side);
@@ -1142,6 +1221,7 @@ varying float vStkIsLeg;`
     // Animate damped spring-overshoot elastic hole expansion + staggered companion pops + vertical runs
     let dirty = false;
     const cdt = Math.min(dt, 1 / 30);
+    if (this.cuts.some(c => !c.done)) this._retract(Math.min(dt, 0.1));
     // Resolve delayed splits separately: rupture can merge and remove neighbors.
     let due;
     for (const h of this.holes) {

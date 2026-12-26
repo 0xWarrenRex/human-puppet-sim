@@ -46,6 +46,7 @@ export class StockingCloth {
     this.aeCount = 0;
     this.activeTris = new Int32Array(0);
     this.cutY = info.waistY;
+    this.cuts = [];
   }
 
   // ------------------------------------------------------------------ welded topology
@@ -265,15 +266,54 @@ export class StockingCloth {
     this.geo.setAttribute('aLift', this.liftAttr);
   }
 
+  // Drop triangles in the empty part of a completed gap. Keep a narrow
+  // overlap for the continuous lip contour, including on coarse mesh LODs.
+  trimCuts() {
+    const { index } = this.geo;
+    if (!this.cuts.length && !this.fullIndex) return;
+    this.fullIndex ??= index.array.slice();
+    const pad = this.info.legLen * 0.012;
+    const source = this.fullIndex;
+    let end = 0;
+    for (let j = 0; j < source.length; j += 3) {
+      const a = this.v2p[source[j]], b = this.v2p[source[j+1]], c = this.v2p[source[j+2]];
+      const ya = this.restPos[3*a+1], yb = this.restPos[3*b+1], yc = this.restPos[3*c+1];
+      const side = this.pSide[a];
+      let hidden = false;
+      for (const cut of this.cuts) {
+        if (!cut.done || side * cut.side <= 0 || this.pSide[b] * cut.side <= 0 || this.pSide[c] * cut.side <= 0) continue;
+        if (Math.min(ya, yb, yc) > cut.low + pad && Math.max(ya, yb, yc) < cut.high - pad) {
+          hidden = true;
+          break;
+        }
+      }
+      if (hidden) continue;
+      index.array[end++] = source[j];
+      index.array[end++] = source[j+1];
+      index.array[end++] = source[j+2];
+    }
+    this.geo.setDrawRange(0, end);
+    index.needsUpdate = true;
+  }
+
   // ------------------------------------------------------------------ grab API
   beginGrab(bindPos, bindNormal, side, cutY) {
     this.cutY = cutY;
     const s = side >= 0 ? 1 : -1;
+    // Do not let either the geodesic search or the constraint solver
+    // transfer force across a fully severed stocking.
+    let low = -Infinity, high = cutY;
+    for (const cut of this.cuts) {
+      if (cut.side !== s) continue;
+      if (bindPos.y < cut.low) high = Math.min(high, cut.low);
+      else if (bindPos.y > cut.high) low = Math.max(low, cut.high);
+      else return false;
+    }
     let best = -1, bestD2 = Infinity;
     const gx = bindPos.x, gy = bindPos.y, gz = bindPos.z;
     for (let p = 0; p < this.pCount; p++) {
       if (this.pSide[p] * s < -0.5) continue;
-      if (this.restPos[p * 3 + 1] > cutY) continue;
+      if (this.restPos[p * 3 + 1] > high || this.restPos[p * 3 + 1] < low) continue;
       const dx = this.restPos[p * 3] - gx;
       const dy = this.restPos[p * 3 + 1] - gy;
       const dz = this.restPos[p * 3 + 2] - gz;
@@ -312,7 +352,7 @@ export class StockingCloth {
         const nb = this.adjData[k];
         if (this.pSide[nb] * s < -0.5) continue;
         const ny = this.restPos[nb * 3 + 1];
-        if (ny > cutY + 0.002) continue;
+        if (ny > high || ny < low) continue;
 
         const dx = this.restPos[nb * 3] - this.restPos[u * 3];
         const dy = (ny - this.restPos[u * 3 + 1]) * yScale;
@@ -436,8 +476,12 @@ export class StockingCloth {
     for (let k = 0; k < nE; k++) {
       const eid = edges[k];
       const a = this.edgeA[eid], b = this.edgeB[eid];
-      const wa = this.activeParticleSet[a] ? (1 - this.activePin[a]) * (1 - this.memWeight[a] * 0.5) : 0;
-      const wb = this.activeParticleSet[b] ? (1 - this.activePin[b]) * (1 - this.memWeight[b] * 0.5) : 0;
+      if (this.cuts.length) {
+        const ya = this.restPos[a * 3 + 1], yb = this.restPos[b * 3 + 1];
+        if (ya < low || ya > high || yb < low || yb > high) continue;
+      }
+      const wa = this.activeParticleSet[a] && this.activePin[a] < 0.999 ? (1 - this.activePin[a]) * (1 - this.memWeight[a] * 0.5) : 0;
+      const wb = this.activeParticleSet[b] && this.activePin[b] < 0.999 ? (1 - this.activePin[b]) * (1 - this.memWeight[b] * 0.5) : 0;
       const wSum = wa + wb;
       if (wSum <= 1e-6) continue;
       this.aeIdx[packed * 2] = a * 3;
@@ -617,7 +661,7 @@ export class StockingCloth {
         }
       }
 
-      // 3. Exact 3D leg-surface collision projection (cloth wraps tangentially outside skin!)
+      // 3. Polar collision for large slides, followed by local contact constraints.
       for (let i = 0; i < aLen; i++) {
         const p = active[i];
         if (pPin[p] >= 0.999) continue;
@@ -644,14 +688,18 @@ export class StockingCloth {
               pos[o + 2] = cz + rz * sc;
             }
           }
-        } else {
-          const nx = rNor[o], ny = rNor[o + 1], nz = rNor[o + 2];
-          const dN = (px - rest[o]) * nx + (py - rest[o + 1]) * ny + (pz - rest[o + 2]) * nz;
-          if (dN < 0) {
-            pos[o] -= nx * dN;
-            pos[o + 1] -= ny * dN;
-            pos[o + 2] -= nz * dN;
-          }
+        }
+
+        // The filtered polar envelope can fall inside the actual thigh at
+        // oblique angles. Preserve the supporting plane of the welded skin
+        // vertex too, including during recoil. The shader adds its own offset.
+        const nx = rNor[o], ny = rNor[o + 1], nz = rNor[o + 2];
+        const dn = (pos[o] - rest[o]) * nx + (pos[o + 1] - rest[o + 1]) * ny +
+          (pos[o + 2] - rest[o + 2]) * nz;
+        if (dn < 0) {
+          pos[o] -= nx * dn;
+          pos[o + 1] -= ny * dn;
+          pos[o + 2] -= nz * dn;
         }
       }
     }
