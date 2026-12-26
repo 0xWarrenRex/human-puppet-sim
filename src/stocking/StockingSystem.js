@@ -3,6 +3,7 @@ import { MAX_CUTS, MAX_HOLES, HOLE_TEXELS, HOLE_TEX_W, deformPars, stockingVerte
 import { STOCKING_PRESETS, STOCKING_TYPES, denierToOpacity } from './presets.js';
 import { tessellatePN } from './tessellate.js';
 import { createWeaveTexture, createWrinkleTexture } from './textures.js';
+import { StockingLiquid } from './StockingLiquid.js';
 import { StockingCloth } from './StockingCloth.js';
 
 // Broad cross-ecosystem bone name matchers:
@@ -67,6 +68,7 @@ export class StockingSystem {
     // Choose safe subdivision level based on raw leg triangle count (prevents freezing on already high-poly models)
     this.subdivision = this._resolveSubdivision(this.options.subdivision);
     this._applyGeometry();
+    this.liquid = new StockingLiquid(this);
     this._createUniforms();
     this._createMeshes();
     this._patchBodyMaterial();
@@ -419,6 +421,7 @@ export class StockingSystem {
 
     this.uniforms = {
       ...this.deformUniforms,
+      ...this.liquid.uniforms,
       uIsBack: { value: 0 },
       uOffset: { value: this.options.offset ?? I.H * 0.0008 },
 
@@ -1266,6 +1269,7 @@ varying float vStkIsLeg;`
     }
     if (dirty) this._writeHoles();
     if (lights) this.setLights(lights);
+    this.liquid.update(dt);
   }
 
   setLights({ key, fill, rim, hemi }) {
@@ -1299,6 +1303,7 @@ varying float vStkIsLeg;`
     this.material.dispose();
     this.backMaterial.dispose();
     this.proxy.material.dispose();
+    this.liquid.dispose();
     this.holeTex.dispose();
     this.weaveTex.dispose();
     this.wrinkleTex.dispose();

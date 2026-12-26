@@ -25,4 +25,7 @@ const portable = html.replace(tag, () => [
   '<script type="module">' + bundle.replace(/<\/script/gi, '<\\/script') + '</script>',
 ].join('\n'));
 await writeFile(new URL('stocking-sim.html', dist), portable);
-console.log('Built dist/stocking-sim.html');
+const demo = portable.replace('<body class="studio-slate">', '<body class="studio-slate" data-demo="liquid=water&amp;rain=1&amp;view=4">');
+if (demo === portable) throw new Error('Missing liquid demo entry point');
+await writeFile(new URL('stocking-liquid.html', dist), demo);
+console.log('Built dist/stocking-sim.html and dist/stocking-liquid.html');

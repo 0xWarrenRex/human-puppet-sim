@@ -15,7 +15,7 @@ import { version } from '../package.json';
 
 const appTitle = `${document.title} · v${version}`;
 document.title = appTitle;
-const qs = new URLSearchParams(location.search);
+const qs = new URLSearchParams(location.search || document.body.dataset.demo || '');
 const DEFAULT_MODEL_URL = qs.get('model') || './models/character.glb';
 const TARGET_HEIGHT = 1.65;
 
@@ -179,6 +179,7 @@ const VIEWS = [
   { pos: [0.22, 0.65, 0.78], target: [0.04, 0.62, 0.0] },
   { pos: [0.16, 0.24, 0.78], target: [0.02, 0.16, 0.0] },
   { pos: [0.0, 0.52, 1.88], target: [0.0, 0.49, 0.0] },
+  { pos: [0.10, 0.70, 0.45], target: [0.084, 0.69, 0.0] },
 ];
 let viewAnim = null;
 function setView(i, instant = false) {
@@ -597,8 +598,47 @@ function updateStats() {
 }
 
 // ------------------------------------------------------------------ GUI
+const liquidBar = document.getElementById('liquidBar');
+const topbar = document.getElementById('topbar');
+new ResizeObserver(() => {
+  document.getElementById('help').style.top = (topbar.getBoundingClientRect().bottom+10)+'px';
+}).observe(topbar);
+
+function syncLiquidBar() {
+  const o = stockings.liquid.options;
+  const show = interaction.mode === 'liquid' || o.auto;
+  document.body.classList.toggle('liquid-tools',show);
+  liquidBar.hidden = !show;
+  for (const b of liquidBar.querySelectorAll('[data-fluid]')) {
+    b.setAttribute('aria-pressed',String(o.type===b.dataset.fluid));
+  }
+  document.getElementById('rain').setAttribute('aria-pressed',String(o.auto));
+}
+
+function toggleRain() {
+  if (!stockings) return;
+  const o=stockings.liquid.options;
+  o.auto=!o.auto;
+  syncLiquidBar();
+}
+
+function dry() {
+  if (!stockings) return;
+  if (interaction.state?.kind==='liquid') interaction._onUp();
+  stockings.liquid.clear();
+  syncLiquidBar();
+}
+
+liquidBar.querySelectorAll('[data-fluid]').forEach(b=>b.addEventListener('click',()=>{
+  stockings.liquid.options.type=b.dataset.fluid;
+  syncLiquidBar();
+}));
+document.getElementById('rain').addEventListener('click',toggleRain);
+document.getElementById('dry').addEventListener('click',dry);
+
 function syncModeButtons() {
   if (!interaction) return;
+  syncLiquidBar();
   document.querySelectorAll('#modes button').forEach((b) => b.classList.toggle('active', b.dataset.mode === interaction.mode));
 }
 
@@ -773,9 +813,18 @@ function buildGUI() {
 
   // 5. Interaction & Cloth Physics
   const P = interaction.params;
+  const fluid = gui.addFolder('液滴与湿痕');
+  const o = stockings.liquid.options;
+  fluid.add(o,'size',0.45,2.0,0.05).name('新液滴大小');
+  fluid.add(o,'speed',0.2,2.5,0.05).name('流动速度');
+  fluid.add(o,'rate',1,15,1).name('每秒滴数');
+  fluid.add(o,'lifetime',3,45,1).name('湿痕消退时间 (秒)');
+  fluid.add({dry},'dry').name('清空液体 (C)');
+  fluid.close();
+
   const g4 = gui.addFolder('实时布料与撕破交互');
   const modeObj = { mode: interaction.mode };
-  const modeCtrl = g4.add(modeObj, 'mode', { '拉扯 PULL': 'pull', '撕破 TEAR': 'tear', '按压 PRESS': 'press' })
+  const modeCtrl = g4.add(modeObj, 'mode', { '拉扯 PULL': 'pull', '撕破 TEAR': 'tear', '按压 PRESS': 'press', '滴液 DROP': 'liquid' })
     .name('交互模式')
     .onChange((m) => setInteractionMode(m, modeObj, modeCtrl));
   g4.add(P, 'autoTear').name('过度拉扯自动撕破');
@@ -865,6 +914,11 @@ addEventListener('keydown', (e) => {
   if (e.key === '1') setInteractionMode('pull');
   if (e.key === '2') setInteractionMode('tear');
   if (e.key === '3') setInteractionMode('press');
+  if (!e.metaKey && !e.ctrlKey && !e.altKey && !e.repeat) {
+    if (e.key === '4') setInteractionMode('liquid');
+    if (e.key.toLowerCase() === 'l') toggleRain();
+    if (e.key.toLowerCase() === 'c') dry();
+  }
   if (e.key === 'g' || e.key === 'G') styleBrowser?.toggle();
   if (e.key === '[') styleBrowser?.step(-1);
   if (e.key === ']') styleBrowser?.step(1);
@@ -949,6 +1003,11 @@ function runTest(kind) {
 loadModelFromUrl(DEFAULT_MODEL_URL, '默认模型', false, 'glb').then((ok) => {
   if (ok) {
     setView(+(qs.get('view') || 0), true);
+    if (['water','red','milk'].includes(qs.get('liquid'))) {
+      stockings.liquid.options.type=qs.get('liquid');
+      stockings.liquid.options.auto=qs.get('rain')==='1';
+      setInteractionMode('liquid');
+    }
     if (qs.has('test')) runTest(qs.get('test'));
   }
 });

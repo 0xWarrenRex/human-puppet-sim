@@ -2,6 +2,7 @@
 <html lang="zh-CN">
 <head>
   <meta charset="UTF-8" />
+  <link rel="icon" href="data:," />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>丝袜模拟器 · Stocking Sim</title>
   <style>
@@ -254,6 +255,37 @@
       max-width: 72vw; text-align: center;
     }
     #toast.show { opacity: 1; }
+    #liquidBar {
+      display: flex; flex-wrap: wrap; justify-content: center; gap: 4px;
+      position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%);
+      width: max-content; max-width: 96vw; z-index: 16; padding: 5px;
+      background: rgba(13,24,32,.92); border: 1px solid #7897aa66; border-radius: 10px;
+      box-shadow: 0 6px 22px #09101633; backdrop-filter: blur(12px);
+    }
+    #liquidBar button {
+      display: inline-flex; align-items: center; gap: 6px; min-height: 32px;
+      background: transparent; color: #d3e3ec; padding: 6px 10px; cursor: pointer;
+      font: 600 12px system-ui,sans-serif; border: 1px solid transparent; border-radius: 6px;
+    }
+    #liquidBar button:hover { background: #263d4c; }
+    #liquidBar [aria-pressed="true"] { background: #274e64; border-color: #78b5d5; color: white; }
+    #liquidBar [data-fluid]::before {
+      content: ""; width: 10px; height: 10px; transform: rotate(-45deg);
+      border-radius: 60% 0 60% 60%; background: radial-gradient(circle at 46% 28%,white,transparent 31%),var(--tint);
+      box-shadow: inset 0 0 0 1px #ffffff45;
+    }
+    #liquidBar [data-fluid="water"] { --tint: #69bbef; }
+    #liquidBar [data-fluid="red"] { --tint: #b73e39; }
+    #liquidBar [data-fluid="milk"] { --tint: #ece4cc; }
+    #liquidBar #rain[aria-pressed="true"] { background: #216351; border-color: #6bcbb0; }
+    #liquidBar[hidden], body.clean-view #liquidBar, body.gallery-open #liquidBar,
+    body.liquid-tools #stats, body.liquid-tools #help { display: none; }
+    @media (max-width: 860px) {
+      #topbar { max-width: calc(100vw - 32px); }
+      #topbar button, #liquidBar button { padding: 6px 7px; }
+      body.liquid-tools #views { bottom: 76px; }
+      #modes { flex-wrap: wrap; }
+    }
   </style>
 </head>
 <body class="studio-slate">
@@ -268,6 +300,7 @@
       <button data-mode="pull" class="active">拉扯 PULL</button>
       <button data-mode="tear">撕破 TEAR</button>
       <button data-mode="press">按压 PRESS</button>
+      <button data-mode="liquid" title="点击滴液，长按或拖动连续添加 (4)">滴液 DROP</button>
     </div>
     <div class="sep"></div>
     <div id="styleQuick">
@@ -307,7 +340,16 @@
     <b>Shift + 拖动</b>　向镜头提拉，观察正面抽丝<br />
     <b>100 款样式库</b>：点击上方 <code>✦ 100款样式库</code> 或按 <code>G</code> 浏览 · <code>[ / ]</code> 切换款式<br />
     <b>上传模型</b>：点击 <code>⬆ 上传模型</code> 或直接拖入 <code>.glb / .vrm / .fbx / .obj</code><br />
+    <b>滴液</b>　按 <code>4</code> 点选布面 · <code>L</code> 上方滴落 · <code>C</code> 清空液体<br />
     快捷键：<code>1/2/3</code> 模式 · <code>R</code> 清除破洞 · <code>W</code> 线框 · <code>H</code> 隐藏说明 · <code>F</code> 净屏
+  </div>
+
+  <div id="liquidBar" role="group" aria-label="液体控制" hidden>
+    <button data-fluid="water" aria-pressed="true">清水</button>
+    <button data-fluid="red" aria-pressed="false">深红</button>
+    <button data-fluid="milk" aria-pressed="false">乳白</button>
+    <button id="rain" aria-pressed="false" title="从上方持续滴落 (L)">上方滴落</button>
+    <button id="dry" title="清除水珠和湿痕，停止滴落 (C)">清空</button>
   </div>
 
   <div id="views">
@@ -315,6 +357,7 @@
     <button data-view="1">VIEW 02 · 特写</button>
     <button data-view="2">VIEW 03 · 脚踝</button>
     <button data-view="3">VIEW 04 · 腿部全景</button>
+    <button data-view="4">VIEW 05 · 液滴微距</button>
   </div>
   <div id="stats">初始化…</div>
   <script type="module" src="/src/main.js"></script>

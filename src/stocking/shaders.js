@@ -239,6 +239,8 @@ uniform float uPullActive;
 
 // Tears / ladders
 uniform sampler2D uHoleTex;
+uniform sampler2D uWetMap;
+uniform float uWet, uWetMinY;
 uniform int   uHoleCount;
 uniform float uTime;
 
@@ -1217,6 +1219,31 @@ void main() {
   spec *= mix(1.0, 0.16, smoothstep(0.02, 0.46, vLift + liveStretch * 0.28));
   spec *= holeCut * patAlpha;
   spec *= (1.0 - innerShadow * 0.8);
+
+  // The liquid film shares the fabric's material coordinates. Each leg
+  // has its own vertical half of the texture, with periodic angular wrap.
+  if (uWet > 0.5) {
+    float wetY = clamp((p.y-uWetMinY)/uLegLen,0.001,0.999);
+    vec2 wetUV = vec2(u1, 0.5*wetY + (side>0.0 ? 0.5 : 0.0));
+    vec4 filmSample = texture2D(uWetMap,wetUV);
+    float contact = filmSample.a * holeCut * patAlpha;
+    alpha += (1.0-alpha)*0.38*contact;
+    col *= 1.0-0.60*contact;
+    spec *= 1.0-0.77*contact;
+    vec3 film = filmSample.rgb * holeCut * patAlpha;
+    float wet = max(film.r,max(film.g,film.b));
+    if (wet > 0.001) {
+      float fleck = hash12(floor(vec2(fract(u1)*930.0,wetY*2100.0)));
+      float fiber = clamp(0.50+0.85*yarnH+0.43*(fleck-0.5),0.28,1.4);
+      float gloss = pow(max(0.0,dot(normalize(vWorldN),normalize(V+L1))),16.0);
+      float sheen = (0.060+0.32*gloss+0.15*rimFresnel)*fiber;
+      col *= 1.0-0.55*wet;
+      col = mix(col,vec3(0.105,0.003,0.001),film.g*0.84);
+      col = mix(col,vec3(0.55,0.54,0.50),film.b*0.39*fiber);
+      alpha += (1.0-alpha)*min(1.0,0.24*wet+0.61*film.g+0.42*film.b);
+      spec += wet*sheen*vec3(0.69,0.84,0.99)*max(0.0,1.0-0.95*film.g-0.53*film.b);
+    }
+  }
 
   // ---------------- optical compositing ----------------
   float specLum = clamp(max(spec.r, max(spec.g, spec.b)), 0.0, 1.0);

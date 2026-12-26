@@ -1,0 +1,220 @@
+import * as THREE from 'three';
+import { LiquidSurface, arcDelta, coordinates } from './LiquidSurface.js';
+import { Beads, WetFilm, MAX_DROPS } from './LiquidRender.js';
+
+const vec = () => new THREE.Vector3();
+const clamp = THREE.MathUtils.clamp;
+const STEP = 1/90;
+export const LIQUID_TYPES = ['water','red','milk'];
+
+// Surface flow in units of leg length. Each bead has a world-space centre
+// and a material coordinate. The film remains in the knit after it moves.
+export class StockingLiquid {
+  constructor(system) {
+    this.sys = system;
+    this.drops = [];
+    this.options = { type:'water', size:1, speed:1, lifetime:16, rate:5, auto:false };
+    this.source = { side:1, u:0.25 };
+    this.debt=0;
+    this.timer=0;
+    this.serial=0;
+    this.wasPulled=false;
+    this.length=1;
+    this.uniforms = { uWetMap:{value:null}, uWet:{value:0}, uWetMinY:{value:system.info.minY} };
+  }
+
+  _prepare() {
+    const s=this.sys;
+    if (this.surface?.geo!==s.mesh.geometry) this.surface=new LiquidSurface(s);
+    if (!this.film) {
+      this.film=new WetFilm();
+      this.uniforms.uWetMap.value=this.film.map;
+      this.beads=new Beads(s);
+    }
+    s.mesh.updateWorldMatrix(true,false);
+    this.length=s.info.legLen*s.mesh.matrixWorld.getMaxScaleOnAxis();
+  }
+
+  add(point,side,type=this.options.type,scale=1) {
+    const {u,h}=coordinates(this.sys.info,point,side);
+    const d=this._spawn(u,h,side,type,scale);
+    if (d) this.source={u,side};
+    return d;
+  }
+
+  _spawn(u,h,side,type,scale) {
+    const kind=LIQUID_TYPES.indexOf(type);
+    if (kind<0 || h>=1 || h<=0 || !Number.isFinite(u+h+scale) || this.drops.length>=MAX_DROPS) return null;
+    this._prepare();
+    const seed=++this.serial*2.39996;
+    const r=0.0057*clamp(this.options.size*scale,0.35,2.4)*(1+0.15*Math.cos(seed));
+    const d={u,h,side,kind,r,seed,age:0,speed:0,free:false,slide:0,
+      pos:vec(),normal:vec(),bind:vec(),du:vec(),dh:vec(),anchor:vec(),velocity:vec()};
+    if (!this.surface.sample(d) || d.bind.y>this.sys.getCutY() || this.sys.isInHole(d.bind,side)) return null;
+    d.circ=clamp(d.du.length()/this.length,0.18,0.9);
+    this.drops.push(d);
+    return d;
+  }
+
+  _rain() {
+    const {u,side}=this.source, {info}=this.sys;
+    const h=Math.min(0.94,(this.sys.getCutY()-info.minY)/info.legLen-0.03);
+    const t=(this.serial+1)*2.39996;
+    const d=this._spawn(u+Math.sin(t)*0.106,h-0.02*Math.cos(t),side,this.options.type,1+0.35*Math.sin(t*2.73));
+    if (d) {
+      d.flight=0.16;
+      d.speed=0.21;
+    }
+  }
+
+  _detach(d) {
+    d.tether=false;
+    d.free=true;
+    d.age=0;
+    d.anchor.copy(d.pos);
+    d.velocity.copy(d.normal).multiplyScalar(0.065*this.length);
+    d.velocity.y-=d.speed*this.length;
+  }
+
+  _advance(d,dt) {
+    const s=this.sys, L=this.length;
+    d.age+=dt;
+    if (d.free) {
+      d.velocity.y-=9.81*dt;
+      d.pos.addScaledVector(d.velocity,dt);
+      return d.age<0.85;
+    }
+    const u=d.u, h=d.h;
+    if (!this.surface.sample(d) || d.bind.y>s.getCutY()) return false;
+    if (d.flight>0) {
+      d.flight=Math.max(0,d.flight-dt);
+      if (d.flight>0) return true;
+      d.speed=0.10+0.12*d.r/0.006;
+    }
+    if (s.isInHole(d.bind,d.side) || d.bind.y<s.info.footY) {
+      this._detach(d);
+      return true;
+    }
+    // Solve the tangent metric for gravity projected onto this deformed
+    // triangle. This keeps the slide vertical even along a tilted leg axis.
+    const U=d.du, H=d.dh;
+    const a=U.lengthSq(), b=U.dot(H), c=H.lengthSq();
+    const det=a*c-b*b;
+    if (det<1e-10*L**4) return false;
+    const gu=(H.y*b-U.y*c)*L/det, gh=(U.y*b-H.y*a)*L/det;
+    const mobility=[1,0.74,0.57][d.kind];
+    const ease=clamp((d.r-0.0037)/0.004,0.0,1.65);
+    const pulse=Math.sin(d.seed+d.age*4.2+18*h);
+    const target=mobility*(0.001+0.23*ease)*(0.74+0.35*pulse)*this.options.speed;
+    d.speed+=(target-d.speed)*(1-Math.exp(-dt*6.5));
+    const drift=0.045*Math.sin(42*h+d.seed)+0.022*Math.cos(89*h-d.seed);
+    d.slide+=(clamp(gu,-2.5,2.5)+drift/d.circ-d.slide)*(1-Math.exp(-dt*13));
+    const du=d.slide*d.speed*dt, dh=clamp(gh,-1.3,1.3)*d.speed*dt;
+    d.u+=du;
+    d.u-=Math.floor(d.u);
+    d.h+=dh;
+    const dist=Math.hypot(du*d.circ,dh);
+    if (dist>1e-7 && d.r>0.0037) {
+      const contour=s.cloth._sampleLegRadius(d.side>0 ? 1 : 0,d.bind.y,d.u*Math.PI*2);
+      d.circ+=(clamp(2*Math.PI*contour/s.info.legLen,0.18,0.9)-d.circ)*dt*14;
+      const width=d.r*(d.kind===0 ? 0.73 : 0.39)*(1+0.09*Math.sin(104*h+d.seed));
+      this.film.stroke(d,u,h,width,[191,152,138][d.kind]);
+      d.r-=dist*(d.kind===0 ? 0.0038 : 0.0022);
+    }
+    d.r-=dt*0.000072;
+    return d.r>0.0016 && d.age<35;
+  }
+
+  _merge() {
+    const ds=this.drops;
+    for (let i=0; i<ds.length; i++) {
+      const a=ds[i];
+      if (a.free || a.flight>0) continue;
+      for (let j=ds.length-1; j>i; j--) {
+        const b=ds[j];
+        if (b.free || b.flight>0 || a.kind!==b.kind || a.side!==b.side) continue;
+        const du=arcDelta(b.u-a.u), dh=b.h-a.h;
+        if (Math.hypot(du*a.circ,dh)>0.93*(a.r+b.r)) continue;
+        const volume=a.r**3+b.r**3, w=b.r**3/volume;
+        a.u+=du*w;
+        a.u-=Math.floor(a.u);
+        a.h+=dh*w;
+        a.r=Math.min(0.0115,Math.cbrt(volume));
+        a.age=Math.min(a.age,b.age);
+        a.speed=Math.max(a.speed,b.speed);
+        ds.splice(j,1);
+      }
+    }
+  }
+
+  update(dt) {
+    if (!this.options.auto && !this.drops.length && !this.film?.active.size && !this.film?.contacts.length) return;
+    this._prepare();
+    dt=clamp(dt,0,0.1);
+    // The film moves with the knit. When a stretched patch snaps back,
+    // loose beads on the lifted section keep their momentum.
+    if (this.wasPulled && !this.sys.cloth.grab) {
+      let thickest=null;
+      for (const d of this.drops) {
+        if (d.free || d.flight>0 || d.r<0.004 || d.lift<=this.sys.info.legLen*0.067) continue;
+        this._detach(d);
+        // A viscous bridge can survive on the largest bead. Smaller ones pinch off immediately.
+        if (d.kind===2 && (!thickest || d.r>thickest.r)) thickest=d;
+      }
+      if (thickest) thickest.tether=true;
+    }
+    this.wasPulled=!!this.sys.cloth.grab;
+    this.debt+=dt;
+    while (this.debt+1e-10>=STEP) {
+      this.debt-=STEP;
+      if (this.options.auto && (this.timer-=STEP)<=0) {
+        this._rain();
+        this.timer=1/this.options.rate;
+      }
+      for (let i=this.drops.length-1;i>=0;i--) {
+        if (!this._advance(this.drops[i],STEP)) this.drops.splice(i,1);
+      }
+      this._merge();
+    }
+    for (const d of this.drops) {
+      if (d.free) {
+        // Follow the recoiling contact point only until the neck breaks.
+        if (d.tether && d.age<0.16) {
+          const falling=d.pos;
+          d.pos=d.anchor;
+          if (!this.surface.sample(d) || d.anchor.distanceTo(falling)>0.23*this.length) d.tether=false;
+          d.pos=falling;
+        }
+        continue;
+      }
+      if (!this.surface.sample(d)) continue;
+      if (d.flight>0) {
+        // Aim a short ballistic arc at the current surface, including a
+        // moving cuff. At t=0 the bead is exactly at its contact point.
+        d.pos.addScaledVector(d.normal,0.31*d.flight*this.length);
+        d.pos.y+=4.905*(0.16**2-(0.16-d.flight)**2);
+      }
+    }
+    this.film.update(dt,this.options.lifetime,this.drops);
+    this.uniforms.uWet.value=this.film.active.size || this.film.contacts.length ? 1 : 0;
+    this.beads.draw(this.drops,this.length);
+  }
+
+  clear() {
+    this.drops.length=0;
+    this.debt=this.timer=0;
+    this.wasPulled=false;
+    this.options.auto=false;
+    this.uniforms.uWet.value=0;
+    this.film?.clear();
+    if (this.beads) this.beads.mesh.count=0;
+  }
+
+  dispose() {
+    this.clear();
+    this.film?.map.dispose();
+    this.beads?.dispose();
+    this.surface=this.film=this.beads=null;
+    this.uniforms.uWetMap.value=null;
+  }
+}

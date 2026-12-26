@@ -6,6 +6,7 @@ import * as THREE from 'three';
  *           XPBD cloth simulation (wraps around the leg curve, opens weave pores, recoils
  *           elastically on release, and rips open with a ladder if pulled past tearDistance).
  *   tear  – click to snag/rip, drag vertically to tear open holes and run ladders.
+ *   liquid – click to seed a bead, hold to feed it or drag to scatter drops.
  *   press – push into the leg (synchronized flesh + fabric dent with radiating folds).
  */
 export class StockingInteraction {
@@ -78,7 +79,10 @@ export class StockingInteraction {
     if (!pk) return;
     const u = this.sys.deformUniforms;
 
-    if (this.mode === 'pull') {
+    if (this.mode === 'liquid') {
+      if (!pk.covered || !this.sys.liquid.add(pk.bind,pk.side)) return;
+      this.state = { kind:'liquid', last:pk, timer:0.22 };
+    } else if (this.mode === 'pull') {
       if (!pk.covered) return;
       const cloth = this.sys.cloth;
       if (!cloth) return;
@@ -124,7 +128,7 @@ export class StockingInteraction {
       e.stopImmediatePropagation();
       if (this.controls) this.controls.enabled = false;
       try { this.dom.setPointerCapture?.(e.pointerId); } catch {}
-      this.dom.style.cursor = this.mode === 'tear' ? 'crosshair' : 'grabbing';
+      this.dom.style.cursor = (this.mode === 'tear' || this.mode === 'liquid') ? 'crosshair' : 'grabbing';
     }
   }
 
@@ -174,7 +178,7 @@ export class StockingInteraction {
       if (e.buttons) return;
       const pk = this._pick(e);
       this.dom.style.cursor = pk && (pk.covered || this.mode === 'press')
-        ? (this.mode === 'tear' ? 'crosshair' : 'grab')
+        ? ((this.mode === 'tear' || this.mode === 'liquid') ? 'crosshair' : 'grab')
         : '';
       return;
     }
@@ -201,6 +205,14 @@ export class StockingInteraction {
       if (s.depthPull) d.lerp(s.towardCamera.clone().multiplyScalar(distance), 0.84).setLength(distance);
 
       this.sys.cloth?.setGrabTarget(d);
+    } else if (s.kind === 'liquid') {
+      const pk = this._pick(e);
+      if (!pk?.covered) { s.last=null; return; }
+      if (!s.last || pk.bind.distanceTo(s.last.bind)>0.026*this._L) {
+        this.sys.liquid.add(pk.bind,pk.side);
+        s.last=pk;
+        s.timer=0.22;
+      }
     } else if (s.kind === 'press') {
       const extra = (e.clientY - s.startY) * this._L * 0.00045;
       this.pressTarget = THREE.MathUtils.clamp(
@@ -245,6 +257,12 @@ export class StockingInteraction {
     this.sys.runSpeed = P.runSpeed;
     this.sys.runLengthScale = P.runLength;
     this._syncClothParams();
+
+    const state = this.state;
+    if (state?.kind === 'liquid' && state.last && (state.timer-=dt)<=0) {
+      this.sys.liquid.add(state.last.bind,state.last.side);
+      state.timer=1/this.sys.liquid.options.rate;
+    }
 
     // Progressive 3-stage pull physics:
     //   0..55%  -> pure elastic cloth pull (nearby holes stretch live!)

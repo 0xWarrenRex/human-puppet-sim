@@ -1,10 +1,10 @@
 # 丝袜模拟器 · Stocking Sim
 
-Three.js 实时丝袜材质与布料交互插件，内置 100 款样式。拖动布面，观察织纹拉伸、勾丝、破口扩张和断口回缩。
+Three.js 实时丝袜材质与布料交互插件，内置 100 款样式。在布面滴水，观察液滴汇流、湿痕和拉扯时的脱落，也可以一路拉到勾丝、撕裂和断口回缩。
 
-Real-time hosiery for Three.js. Explore 100 procedural styles, stretch the knit and follow a snag through to a full break.
+Real-time hosiery for Three.js. Explore 100 procedural styles, follow drops across stretched fabric and pull the knit from a snag to a full break.
 
-**[中文说明](#中文说明) · [English](#english) · [插件集成](#插件集成示例) · [Plugin usage](#plugin-usage)**
+**[液体演示](#液滴与湿痕) · [Liquid flow](#liquid-flow) · [中文说明](#中文说明) · [English](#english) · [插件集成](#插件集成示例) · [Plugin usage](#plugin-usage)**
 
 | 黑丝侧拉 · Pull | 白丝透光 · Sheer knit | 膝后静态 · At rest |
 | :---: | :---: | :---: |
@@ -27,11 +27,28 @@ npm run dev
 
 | 任务 | 命令 | 结果 |
 | --- | --- | --- |
-| 离线体验 | `npm run portable` | 双击 `dist/stocking-sim.html` 即可使用，内含默认模型和 Draco 解码器 |
+| 离线体验 | `npm run portable` | 双击 `dist/stocking-sim.html` 打开常规版，或用 `dist/stocking-liquid.html` 直接观看清水滴落。两者均内嵌模型和解码器 |
 | 部署网站 | `npm run build` | 将整个 `dist/` 放到静态服务器，或用 `npm run preview` 在本地预览 |
-| 回归测试 | `npm test` | 验证回弹、穿模约束、撕裂、断口隔离、重置和预设默认值 |
+| 回归测试 | `npm test` | 验证布面碰撞、撕裂与回弹、预设、液滴汇合、湿痕和脱落 |
 
 离线文件更新后，请重新打开或刷新已有页面。右上角显示当前版本号。若看不到界面，按 `F` 退出净屏。
+
+### 液滴与湿痕
+
+| 清水 · Water | 深红 · Red dye | 乳白 · Milky fluid |
+| :---: | :---: | :---: |
+| ![清水反光和微距湿痕](docs/images/water.jpg) | ![红色液滴接近破口](docs/images/red.jpg) | ![乳白液滴连续流下](docs/images/milk.jpg) |
+
+1. 按 `4` 或点击「滴液 DROP」。在底部选清水、深红或乳白。点击丝袜放一滴，按住持续添加，拖动沿途洒落。用「VIEW 05 · 液滴微距」查看反光和湿痕。
+2. 按 `L` 开关上方滴落。默认从画面右腿上方开始，点另一个位置可切换到对应腿和方向。切换颜色只影响新滴入的液体。
+3. 切回 `1`，拉起沾有水珠的布面再松手。水珠随网格移动，大幅回弹时部分水珠会脱落。按 `2` 在水珠下方撕开破口，观察它滑到缺口后掉落。
+4. 按 `C` 清空液体并停止滴落，按 `R` 单独修复破洞。右侧「液滴与湿痕」可调新液滴大小、流速、每秒滴数和湿痕消退时间。
+
+在演示页地址后加 `?view=4&liquid=water&rain=1` 可直接进入清水微距。将 `water` 换成 `red` 或 `milk` 可改用深红或乳白液体。插件中设置 `interaction.mode = 'liquid'` 即可启用，使用 `stockings.liquid.options` 调参，调用 `stockings.liquid.clear()` 清空。
+
+![液滴跟随侧拉的布料](docs/images/wet-pull.jpg)
+
+液体使用表面粒子近似，在变形三角面上计算重力切向分量。相同液体接触后可汇合，两条腿的湿痕分开记录。最多同时模拟 96 滴。默认适配直立腿部，离开布面的液滴只做短时自由落体，未模拟地面积水、飞溅或不同液体的混合。
 
 ### 从轻拉到完全断开
 
@@ -94,7 +111,8 @@ npm run dev
 | 拖入模型文件 | 直接加载本地 `.glb / .gltf / .vrm / .fbx / .obj` 并自动套上丝袜 |
 | `G` | 打开 / 关闭 **100 款丝袜样式库** 侧边画廊（`Esc` 关闭） |
 | `[` / `]` | 切换到上一款 / 下一款丝袜样式 |
-| `1` / `2` / `3` | 切换 拉扯 / 撕破 / 按压 模式 |
+| `1` / `2` / `3` / `4` | 切换拉扯、撕破、按压、滴液 |
+| `L` / `C` | 开关上方滴落 / 清空液体 |
 | `Shift` + 左键拖动 | 在拉扯模式向镜头提拉 |
 | `F` | 切换净屏，适合截图和录屏 |
 | `R` | 清除勾丝、破洞和断口，恢复网格 |
@@ -157,6 +175,9 @@ stockings.update(dt, elapsed);
 │       ├── index.js              # 统一导出入口
 │       ├── StockingSystem.js     # 腿部识别、材质控制、破洞与合并系统
 │       ├── StockingCloth.js      # 局部测地线弹性膜 + XPBD 碰撞解算器
+│       ├── StockingLiquid.js     # 液滴流动、汇合与脱离
+│       ├── LiquidSurface.js      # 变形网格采样与接缝定位
+│       ├── LiquidRender.js       # 实例化水珠与湿痕纹理
 │       ├── StockingInteraction.js # 鼠标拉扯 / 勾丝 / 撕破 / 按压控制器
 │       ├── shaders.js            # 丝袜光学、16种程序化织纹与皮肤同步形变 GLSL
 │       ├── textures.js           # 程序化针织编织与褶皱法线贴图
@@ -167,6 +188,7 @@ stockings.update(dt, elapsed);
 │   ├── draco/                    # 离线 Draco 解码器
 │   └── models/                   # 默认演示模型
 ├── docs/images/                  # 演示截图
+├── tests/liquid.test.js          # 液体回归测试
 ├── tests/nylon.test.js           # 布料与材质回归测试
 └── scripts/
     ├── portable.mjs              # 单文件离线打包
@@ -211,11 +233,21 @@ npm run dev
 
 | Task | Command | Result |
 | --- | --- | --- |
-| Offline demo | `npm run portable` | Open `dist/stocking-sim.html` directly. It embeds the model and Draco decoders. |
+| Offline demo | `npm run portable` | Open `dist/stocking-sim.html` for the standard demo or `dist/stocking-liquid.html` for running water. Both embed the model and decoders. |
 | Static site | `npm run build` | Serve the entire `dist/` directory. Run `npm run preview` for a local check. |
-| Regression tests | `npm test` | Check recoil, skin contact, tearing, segment isolation, reset and preset defaults. |
+| Regression tests | `npm test` | Check cloth contact, recoil, tearing, presets, drop merging, drying and detachment. |
 
 Reload an open offline demo after replacing the file. The upper-right panel shows the version. Press `F` to restore hidden controls.
+
+### Liquid flow
+
+[Water close-up](docs/images/water.jpg) · [Red dye](docs/images/red.jpg) · [Milky fluid](docs/images/milk.jpg) · [Pulled fabric](docs/images/wet-pull.jpg)
+
+Press `4` and select a liquid in the bottom toolbar. Click the fabric to add a drop, hold to keep feeding it or drag to scatter drops. Use View 05 for a close-up. Press `L` for overhead flow near the last placement. Switch to `1` to pull the wet fabric or `2` to open a tear beneath a drop. Press `C` to clear liquid and stop the emitter. Press `R` to repair tears separately. The liquid panel (液滴与湿痕) controls size, speed, emission rate and drying time.
+
+Append `?view=4&liquid=water&rain=1` to the demo URL for a running close-up. Liquid IDs are `water`, `red` and `milk`. For plugin use, set `interaction.mode = 'liquid'`, adjust `stockings.liquid.options` or call `stockings.liquid.clear()`. The usual system update advances the liquid.
+
+The solver projects gravity onto the deformed surface and tracks up to 96 drops on upright legs. Like liquids merge and each leg has an independent wet film. Released drops follow a short ballistic path. Ground pooling, impact splashes and mixing across different liquid types are outside the simulation.
 
 ### From a light pull to a full break
 
@@ -276,7 +308,8 @@ The demo model has calibrated skin color and roughness. Uploaded characters keep
 | Drag & drop file onto viewport | Load `.glb / .gltf / .vrm / .fbx / .obj` and fit stockings automatically |
 | `G` | Toggle the **100-Style Visual Gallery** drawer (`Esc` to close) |
 | `[` / `]` | Step to previous / next stocking style |
-| `1` / `2` / `3` | Switch between Pull / Tear / Press modes |
+| `1` / `2` / `3` / `4` | Pull / Tear / Press / Drop |
+| `L` / `C` | Toggle overhead drops / clear liquid |
 | `Shift` + left-drag | Lift toward the camera in Pull mode |
 | `F` | Toggle a clean view for screenshots |
 | `R` | Clear snags, openings and breaks, then restore the mesh |
