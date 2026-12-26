@@ -130,3 +130,36 @@ test('snap-back sheds lifted beads and leaves at most one short-lived viscous br
   tick(14);
   assert.equal(l.beads.mesh.count,l.drops.length);
 });
+
+test('default droplets stay small even under a continuous feed at one point',()=>{
+  for (const type of ['water','red','milk']) {
+    l.clear();
+    l.options.type=type;
+    for(let n=0;n<30;n++) {
+      const d=l.add(position(),1);
+      assert.ok(d.r<0.0034 && d.r>0.002);
+      tick(1);
+    }
+    // A sustained stream can leave several separated beads along the path.
+    assert.ok(l.drops.every(d=>d.r<0.0041));
+    const merged=l.drops.find(d=>d.runoff>0);
+    assert.ok(merged);
+    const start=merged.h;
+    tick(30);
+    assert.ok(merged.h<start-0.02 && l.film.active.size);
+  }
+});
+
+test('a tiny bead pins, then runs when fed without leaving oversized drops',()=>{
+  l.options.size=0.50;
+  const d=l.add(position(),1);
+  const original=d.h;
+  tick(60);
+  assert.equal(d.h,original);
+  assert.equal(l.film.active.size,0);
+  l.options.size=1;
+  l.add(position(),1);
+  tick(30);
+  assert.equal(l.drops.length,1);
+  assert.ok(d.h<original && d.r<0.0036 && l.film.active.size>0);
+});

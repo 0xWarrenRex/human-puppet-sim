@@ -121,17 +121,17 @@ void main() {
   vec3 c = tint * (0.44+diffuse*0.56);
   // The dark refracted centre stays transparent. Softbox, rim strip and
   // lower caustic move independently over the surface as the camera orbits.
-  vec3 K = normalize(normalize(uKeyDir)+V*0.30+vec3(-0.31,0.18,0.0));
-  float spot = pow(max(dot(R,K),0.0),12.0);
+  vec3 K = normalize(normalize(uKeyDir)+V*0.30+vec3(-0.56,0.09,0.0));
+  float spot = pow(max(dot(R,K),0.0),8.0);
   spot = max(spot,pow(max(dot(R,normalize(K+vec3(-0.26,0.0,0.0))),0.0),18.0));
   float strip = smoothstep(0.70,0.96,R.x)*(1.0-smoothstep(0.14,0.85,abs(R.y)));
   float focus = pow(max(0.0,dot(N,normalize(V*0.72-vec3(-0.25,0.86,0.0)))),12.0);
   float gloss = 1.0-0.82*milk-0.82*red;
-  c += gloss*(vec3(0.94,0.92,0.89)*smoothstep(0.12,0.63,spot)
+  c += gloss*(vec3(0.75,0.72,0.67)*smoothstep(0.12,0.63,spot)
        + strip*(vec3(0.07,0.22,0.30)+0.12*uRimColor)
        + focus*mix(vec3(0.17,0.12,0.095),vec3(0.55,0.022,0.0),red));
   c += vec3(0.08,0.14,0.21)*edge + (1.0-red)*0.035*pow(max(0.0,R.y),2.0);
-  float opacity = 0.37+0.37*(1.0-nv)+0.57*red+0.46*milk+spot+0.42*strip;
+  float opacity = 0.23+0.42*(1.0-nv)+0.68*red+0.48*milk+spot+0.42*strip;
   gl_FragColor = vec4(c,clamp(opacity,0.0,1.0));
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
@@ -177,13 +177,13 @@ export class Beads {
         x.crossVectors(THREE.Object3D.DEFAULT_UP,z);
         if (x.lengthSq()<1e-6) x.copy(d.du);
         x.normalize();
-        y.crossVectors(z,x).multiplyScalar(r*(1.15+flow*(d.kind===0 ? 0.37 : 0.77)));
-        p.addScaledVector(z,r*0.23);
-        x.multiplyScalar(r); z.multiplyScalar(r*0.87);
+        y.crossVectors(z,x).multiplyScalar(r*(1.21+flow*(d.kind===0 ? 0.43 : 1.18)));
+        p.addScaledVector(z,r*0.15);
+        x.multiplyScalar(r); z.multiplyScalar(r*0.72);
       }
       this.m.makeBasis(x,y,z).setPosition(p).premultiply(this.inverse);
       mesh.setMatrixAt(i,this.m);
-      this.params.setXY(i++,d.kind,d.free || d.flight>0 ? 0.65 : 0.13+(d.kind===0 ? 0.29 : 0.65)*flow);
+      this.params.setXY(i++,d.kind,d.free || d.flight>0 ? 0.65 : 0.16+(d.kind===0 ? 0.38 : 0.76)*flow);
       if (d.tether && d.age>0.001 && d.age<0.16) {
         const w=r*0.15*(1-d.age/0.16);
         y.subVectors(d.anchor,p).multiplyScalar(0.52);

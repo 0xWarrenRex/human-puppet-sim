@@ -1227,16 +1227,18 @@ void main() {
     vec2 wetUV = vec2(u1, 0.5*wetY + (side>0.0 ? 0.5 : 0.0));
     vec4 filmSample = texture2D(uWetMap,wetUV);
     float contact = filmSample.a * holeCut * patAlpha;
-    alpha += (1.0-alpha)*0.38*contact;
+    alpha += (1.0-alpha)*0.25*contact;
     col *= 1.0-0.60*contact;
     spec *= 1.0-0.77*contact;
     vec3 film = filmSample.rgb * holeCut * patAlpha;
     float wet = max(film.r,max(film.g,film.b));
     if (wet > 0.001) {
       float fleck = hash12(floor(vec2(fract(u1)*930.0,wetY*2100.0)));
-      float fiber = clamp(0.50+0.85*yarnH+0.43*(fleck-0.5),0.28,1.4);
+      float fiber = clamp(0.50+0.85*yarnH+0.66*(fleck-0.5),0.28,1.4);
       float gloss = pow(max(0.0,dot(normalize(vWorldN),normalize(V+L1))),16.0);
-      float sheen = (0.060+0.32*gloss+0.15*rimFresnel)*fiber;
+      float sheen = (0.036+0.32*gloss+0.12*rimFresnel)*fiber;
+      // Small thread highlights break up the wet streak at macro distances.
+      sheen += 0.105 * film.r * smoothstep(0.68,0.99,fleck) * yarnH;
       col *= 1.0-0.55*wet;
       col = mix(col,vec3(0.105,0.003,0.001),film.g*0.84);
       col = mix(col,vec3(0.55,0.54,0.50),film.b*0.39*fiber);

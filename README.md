@@ -44,6 +44,8 @@ npm run dev
 3. 切回 `1`，拉起沾有水珠的布面再松手。水珠随网格移动，大幅回弹时部分水珠会脱落。按 `2` 在水珠下方撕开破口，观察它滑到缺口后掉落。
 4. 按 `C` 清空液体并停止滴落，按 `R` 单独修复破洞。右侧「液滴与湿痕」可调新液滴大小、流速、每秒滴数和湿痕消退时间。
 
+「新液滴大小」为相对倍率。默认值 `1.0` 使用细小水珠，设为 `0.5` 可让小液滴附着在布面，再在同一位置补滴使其下滑。连续滴在同一点时，汇合后的液滴有大小上限，多余液体会加深湿痕。
+
 在演示页地址后加 `?view=4&liquid=water&rain=1` 可直接进入清水微距。将 `water` 换成 `red` 或 `milk` 可改用深红或乳白液体。插件中设置 `interaction.mode = 'liquid'` 即可启用，使用 `stockings.liquid.options` 调参，调用 `stockings.liquid.clear()` 清空。
 
 ![液滴跟随侧拉的布料](docs/images/wet-pull.jpg)
@@ -244,6 +246,8 @@ Reload an open offline demo after replacing the file. The upper-right panel show
 [Water close-up](docs/images/water.jpg) · [Red dye](docs/images/red.jpg) · [Milky fluid](docs/images/milk.jpg) · [Pulled fabric](docs/images/wet-pull.jpg)
 
 Press `4` and select a liquid in the bottom toolbar. Click the fabric to add a drop, hold to keep feeding it or drag to scatter drops. Use View 05 for a close-up. Press `L` for overhead flow near the last placement. Switch to `1` to pull the wet fabric or `2` to open a tear beneath a drop. Press `C` to clear liquid and stop the emitter. Press `R` to repair tears separately. The liquid panel (液滴与湿痕) controls size, speed, emission rate and drying time.
+
+The size control is a multiplier for new drops. Start at `1.0` for small running beads or `0.5` for pinned droplets. Feed the same spot to start a run. Merged drops have a size limit and excess liquid strengthens the wet trail.
 
 Append `?view=4&liquid=water&rain=1` to the demo URL for a running close-up. Liquid IDs are `water`, `red` and `milk`. For plugin use, set `interaction.mode = 'liquid'`, adjust `stockings.liquid.options` or call `stockings.liquid.clear()`. The usual system update advances the liquid.
 

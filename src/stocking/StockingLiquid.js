@@ -5,6 +5,12 @@ import { Beads, WetFilm, MAX_DROPS } from './LiquidRender.js';
 const vec = () => new THREE.Vector3();
 const clamp = THREE.MathUtils.clamp;
 const STEP = 1/90;
+// Radii are fractions of leg length. Motion thresholds are relative to the
+// material's standard bead so that small droplets can still slide and wick.
+const RADIUS = [0.00265, 0.00245, 0.00305];
+const PIN = 0.68;
+const MOBILITY = [1, 0.8, 0.72];
+const FILM = [160, 154, 148];
 export const LIQUID_TYPES = ['water','red','milk'];
 
 // Surface flow in units of leg length. Each bead has a world-space centre
@@ -47,8 +53,9 @@ export class StockingLiquid {
     if (kind<0 || h>=1 || h<=0 || !Number.isFinite(u+h+scale) || this.drops.length>=MAX_DROPS) return null;
     this._prepare();
     const seed=++this.serial*2.39996;
-    const r=0.0057*clamp(this.options.size*scale,0.35,2.4)*(1+0.15*Math.cos(seed));
-    const d={u,h,side,kind,r,seed,age:0,speed:0,free:false,slide:0,
+    const base=RADIUS[kind];
+    const r=base*clamp(this.options.size*scale,0.32,2.4)*(1+0.105*Math.cos(seed));
+    const d={u,h,side,kind,r,base,seed,runoff:0,age:0,speed:0,free:false,slide:0,
       pos:vec(),normal:vec(),bind:vec(),du:vec(),dh:vec(),anchor:vec(),velocity:vec()};
     if (!this.surface.sample(d) || d.bind.y>this.sys.getCutY() || this.sys.isInHole(d.bind,side)) return null;
     d.circ=clamp(d.du.length()/this.length,0.18,0.9);
@@ -60,7 +67,7 @@ export class StockingLiquid {
     const {u,side}=this.source, {info}=this.sys;
     const h=Math.min(0.94,(this.sys.getCutY()-info.minY)/info.legLen-0.03);
     const t=(this.serial+1)*2.39996;
-    const d=this._spawn(u+Math.sin(t)*0.106,h-0.02*Math.cos(t),side,this.options.type,1+0.35*Math.sin(t*2.73));
+    const d=this._spawn(u+Math.sin(t)*0.080+0.018*Math.cos(t*1.61),h-0.02*Math.cos(t),side,this.options.type,0.98+0.21*Math.sin(t*2.73));
     if (d) {
       d.flight=0.16;
       d.speed=0.21;
@@ -89,7 +96,7 @@ export class StockingLiquid {
     if (d.flight>0) {
       d.flight=Math.max(0,d.flight-dt);
       if (d.flight>0) return true;
-      d.speed=0.10+0.12*d.r/0.006;
+      d.speed=0.07+0.105*d.r/d.base;
     }
     if (s.isInHole(d.bind,d.side) || d.bind.y<s.info.footY) {
       this._detach(d);
@@ -102,27 +109,35 @@ export class StockingLiquid {
     const det=a*c-b*b;
     if (det<1e-10*L**4) return false;
     const gu=(H.y*b-U.y*c)*L/det, gh=(U.y*b-H.y*a)*L/det;
-    const mobility=[1,0.74,0.57][d.kind];
-    const ease=clamp((d.r-0.0037)/0.004,0.0,1.65);
+    // Local variation in yarn grip arrests a small bead, while a larger
+    // one can carry on through the same patch. Keep the field in bind space.
+    const weave = 2*Math.PI*u;
+    const track = 7*Math.sin(5*weave)+2*Math.cos(11*weave);
+    const grip = 0.5 + 0.5*Math.sin(97*h + track);
+    const ease=clamp((d.r/d.base-PIN-0.17*grip)/0.56,0,1.45);
     const pulse=Math.sin(d.seed+d.age*4.2+18*h);
-    const target=mobility*(0.001+0.23*ease)*(0.74+0.35*pulse)*this.options.speed;
-    d.speed+=(target-d.speed)*(1-Math.exp(-dt*6.5));
-    const drift=0.045*Math.sin(42*h+d.seed)+0.022*Math.cos(89*h-d.seed);
+    // Alternating stick and slip is most visible for small, slow water beads.
+    const slip=THREE.MathUtils.smoothstep(ease+0.19*pulse,0.015,0.38);
+    const target=MOBILITY[d.kind]*0.225*ease*slip*(0.82+0.34*pulse)*this.options.speed;
+    d.speed+=(target-d.speed)*(1-Math.exp(-dt*(target<d.speed ? 12 : 7)));
+    const drift=0.07*Math.sin(53*h+track)+0.054*Math.cos(126*h-d.seed);
     d.slide+=(clamp(gu,-2.5,2.5)+drift/d.circ-d.slide)*(1-Math.exp(-dt*13));
     const du=d.slide*d.speed*dt, dh=clamp(gh,-1.3,1.3)*d.speed*dt;
     d.u+=du;
     d.u-=Math.floor(d.u);
     d.h+=dh;
     const dist=Math.hypot(du*d.circ,dh);
-    if (dist>1e-7 && d.r>0.0037) {
+    if (dist>1e-7 && d.r>PIN*d.base) {
       const contour=s.cloth._sampleLegRadius(d.side>0 ? 1 : 0,d.bind.y,d.u*Math.PI*2);
       d.circ+=(clamp(2*Math.PI*contour/s.info.legLen,0.18,0.9)-d.circ)*dt*14;
-      const width=d.r*(d.kind===0 ? 0.73 : 0.39)*(1+0.09*Math.sin(104*h+d.seed));
-      this.film.stroke(d,u,h,width,[191,152,138][d.kind]);
-      d.r-=dist*(d.kind===0 ? 0.0038 : 0.0022);
+      const width=d.r*(d.kind===0 ? 0.65 : 0.46)*(0.93+0.15*Math.sin(104*h+d.seed)+0.08*Math.cos(224*h-track));
+      const flow=clamp(d.speed*9,0,1);
+      this.film.stroke(d,u,h,width, FILM[d.kind]*(0.45+0.55*flow)+d.runoff);
+      d.runoff*=Math.exp(-dist*40);
+      d.r-=dist*d.base*(d.kind===0 ? 0.63 : 0.39);
     }
-    d.r-=dt*0.000072;
-    return d.r>0.0016 && d.age<35;
+    d.r-=dt*d.base*0.012;
+    return d.r>d.base*0.24 && d.age<35;
   }
 
   _merge() {
@@ -139,7 +154,12 @@ export class StockingLiquid {
         a.u+=du*w;
         a.u-=Math.floor(a.u);
         a.h+=dh*w;
-        a.r=Math.min(0.0115,Math.cbrt(volume));
+        // Limit the footprint of a merged drop. Excess liquid drains
+        // into the wake instead of making a progressively larger sphere.
+        const limit=Math.max(a.r,b.r,1.32*a.base);
+        const spill=Math.max(0,volume-limit**3);
+        a.runoff=Math.min(80,a.runoff+b.runoff+70*spill/a.base**3);
+        a.r=Math.min(limit,Math.cbrt(volume));
         a.age=Math.min(a.age,b.age);
         a.speed=Math.max(a.speed,b.speed);
         ds.splice(j,1);
@@ -156,7 +176,7 @@ export class StockingLiquid {
     if (this.wasPulled && !this.sys.cloth.grab) {
       let thickest=null;
       for (const d of this.drops) {
-        if (d.free || d.flight>0 || d.r<0.004 || d.lift<=this.sys.info.legLen*0.067) continue;
+        if (d.free || d.flight>0 || d.r<d.base*0.70 || d.lift<=this.sys.info.legLen*0.067) continue;
         this._detach(d);
         // A viscous bridge can survive on the largest bead. Smaller ones pinch off immediately.
         if (d.kind===2 && (!thickest || d.r>thickest.r)) thickest=d;
