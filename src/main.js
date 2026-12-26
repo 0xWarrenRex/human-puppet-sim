@@ -13,7 +13,8 @@ import { createStyleBrowser } from './styleBrowser.js';
 
 import { version } from '../package.json';
 
-document.title += ` v${version}`;
+const appTitle = `${document.title} · v${version}`;
+document.title = appTitle;
 const qs = new URLSearchParams(location.search);
 const DEFAULT_MODEL_URL = qs.get('model') || './models/character.glb';
 const TARGET_HEIGHT = 1.65;
@@ -603,7 +604,7 @@ function syncModeButtons() {
 
 function buildGUI() {
   if (gui) gui.destroy();
-  gui = new GUI({ title: `丝袜质感模拟 · v${version}` });
+  gui = new GUI({ title: appTitle });
 
   const st = {
     targetMesh: selectedMeshIdx,

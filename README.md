@@ -1,4 +1,4 @@
-# Stocking Sim
+# 丝袜模拟器 · Stocking Sim
 
 Three.js 实时丝袜材质与布料交互插件，内置 100 款样式。拖动布面，观察织纹拉伸、勾丝、破口扩张和断口回缩。
 
@@ -174,6 +174,14 @@ stockings.update(dt, elapsed);
     └── sanitize-check.sh         # macOS / Linux 隐私与脱敏校验脚本
 ```
 
+### 提交规范
+
+提交标题须在同一行写明中文和英文摘要。正文如有也须双语。推送前检查每条新提交。
+
+```text
+修复侧拉时的布料穿模 | Fix cloth clipping during lateral pulls
+```
+
 ### 发布前脱敏校验
 
 先运行 `npm run portable`，将准备提交的文件加入 Git 暂存区，再按平台运行检查。确认源码、截图和离线包均不含本机路径或个人信息。
@@ -319,6 +327,10 @@ stockings.update(dt, elapsed);
 ```
 
 Use `stockings.setParams({ kneeWrinkle: 0 })` to adjust knee folds. Set `keepCut: true` to preserve the initial cut and length. On teardown call `interaction.dispose()` followed by `stockings.dispose()`.
+
+### Commit guidelines
+
+Include both Chinese and English on the subject line of every commit. Provide both languages in the body if present. Check each outgoing commit before pushing. See the [example](#提交规范).
 
 ### Pre-Publish Sanitization Check
 
