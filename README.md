@@ -10,6 +10,17 @@ Real-time sheer nylon stocking shader, 100-style procedural hosiery catalog, loc
 
 基于 **Three.js** 的可复用实时丝袜材质与布料交互插件及演示场景，内置 **100 款精选丝袜样式库**（10 大时尚分类），支持绑骨人物（`SkinnedMesh`）与无骨骼静态网格（`Mesh`）。
 
+### 试用拉伸与抽丝
+
+打开演示后选择 #01 经典雾面黑丝或 #06 经典丝光白丝。按 `F` 隐藏面板，再按一次恢复。
+
+- 在腿的外侧水平拖动，观察抓点附近的透光、褶皱和回弹。
+- 按住 `Shift` 再从腿的正面开始拖动，可向镜头方向提拉。达到阈值的 55% 后开始勾丝。轻微勾丝松手会消退，较深的勾丝会保留。
+- 默认撕裂距离为腿长的 24.5%。达到阈值后主破口回缩张开。沿同列有足够空间时，约 110 毫秒后会再出现一个独立狭长破口。把「抽丝裂口长度」调到 0.6 以下可关闭这次延迟破裂。按 `R` 清除损伤。
+- 撕裂使用绑定空间的着色器遮罩和抽丝数据，布面形变由局部网格求解。破洞没有切断底层网格拓扑。内置模型单独做了肤色和粗糙度校准，上传模型沿用其原材质。
+
+运行 `npm ci` 后，`npm test` 检查回弹、破裂、接缝、合并和复原。`npm run portable` 生成可直接打开的 `dist/stocking-sim.html`，内含默认 GLB 和 Draco 解码器。
+
 ### 核心特性
 
 - **100 款精选丝袜样式库（10 大分类 × 10 款）**
@@ -159,6 +170,12 @@ powershell -ExecutionPolicy Bypass -File .\scripts\sanitize-check.ps1
 ## English
 
 A reusable **Three.js** plugin and interactive demo for photorealistic sheer nylon stocking shading, a **100-style procedural hosiery catalog** across 10 categories, localized elastic cloth deformation, and progressive elastic tearing on humanoid meshes (`SkinnedMesh` or static `Mesh`).
+
+### Inspecting the fabric
+
+Use #01 or #06. Drag from the side to stretch, or hold `Shift` before dragging to lift toward the camera. Press `F` for a clean view and `R` to reset damage. The default tear threshold is 24.5% of leg length. A hard pull can open a second, narrower tear along the same wale after about 110 ms. Set run length below 0.6 to suppress this split. Openings are bind-space shader cutouts on a deformed mesh. The underlying topology remains connected.
+
+After `npm ci`, run `npm test` for regression tests or `npm run portable` to build a standalone `dist/stocking-sim.html` with the default model and Draco decoders embedded.
 
 ### Key Features
 

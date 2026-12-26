@@ -70,6 +70,9 @@
       backdrop-filter: blur(8px); padding: 9px 12px; border-radius: 6px; max-width: 390px;
       transition: opacity .2s ease, transform .2s ease;
     }
+    #help, #stats { pointer-events: none; }
+    body.pulling #help { opacity: 0; }
+    body.clean-view :is(#topbar, #help, #stats, #views, .lil-gui.root, #toast) { visibility: hidden; }
     #stats {
       position: fixed; left: 50%; transform: translateX(-50%); bottom: 16px; z-index: 10;
       color: rgba(220, 232, 240, 0.88); font: 500 11px ui-monospace, Consolas, monospace;
@@ -300,10 +303,11 @@
   </aside>
 
   <div id="help">
-    <b>左键拖动丝袜</b>：局部布料拉扯 / 过拉撕破 / 划破抽丝<br />
+    <b>左键拖动丝袜</b>：轻拉回弹，继续拖动可勾丝、撕破<br />
+    <b>Shift + 拖动</b>　向镜头提拉，观察正面抽丝<br />
     <b>100 款样式库</b>：点击上方 <code>✦ 100款样式库</code> 或按 <code>G</code> 浏览 · <code>[ / ]</code> 切换款式<br />
     <b>上传模型</b>：点击 <code>⬆ 上传模型</code> 或直接拖入 <code>.glb / .vrm / .fbx / .obj</code><br />
-    快捷键：<code>1/2/3</code> 模式 · <code>R</code> 清除破洞 · <code>W</code> 线框 · <code>H</code> 隐藏说明
+    快捷键：<code>1/2/3</code> 模式 · <code>R</code> 清除破洞 · <code>W</code> 线框 · <code>H</code> 隐藏说明 · <code>F</code> 净屏
   </div>
 
   <div id="views">

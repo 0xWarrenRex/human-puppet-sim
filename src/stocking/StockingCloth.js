@@ -26,7 +26,7 @@ export class StockingCloth {
       skinCling: 0.22,       // concave tightness of the peel-off cone (higher = sharper cone)
       returnSpeed: 0.28,     // elastic snap-back stiffness on release
       damping: 0.86,         // recoil velocity damping
-      activeRadius: 0.175,   // compact localized reach (fraction of legLen)
+      activeRadius: 0.19,   // compact localized reach (fraction of legLen)
       pinchRadius: 0.016,    // focused fingertip pinch crown
     };
 
@@ -36,6 +36,7 @@ export class StockingCloth {
 
     this.isActive = false;
     this.grab = null;
+    this.timeDebt = 0;
     this.activeParticles = new Int32Array(0);
     this.activeParticleSet = new Uint8Array(this.pCount);
     this.activePin = new Float32Array(this.pCount);
@@ -298,7 +299,7 @@ export class StockingCloth {
     inQueue[best] = 1;
 
     // Anisotropic stretch: nylon stretches easily along the leg height (vertical) and wraps around circumference
-    const yScale = 0.92;
+    const yScale = 0.86;
     let head = 0;
     while (head < queue.length) {
       const u = queue[head++];
@@ -334,15 +335,22 @@ export class StockingCloth {
 
     // Compute compact, concave catenary cone weight memW in [0..1]:
     // - Strictly localized to the grab side of the leg (opposite side stays 100% pinned!)
-    // - Concave curve (pow ~2.9) hugs the leg tightly at the perimeter and tapers crisply to the pinch tip
-    const falloffPow = 2.1 + this.params.skinCling * 4.5; // ~3.1 default -> crisp concave cone!
+    // A finite fingertip patch avoids extending a single triangle into a needle.
+    const pinch = Math.max(1e-7, Math.min(this.params.pinchRadius * this.info.legLen, R * 0.16));
+    const falloffPow = 1.27 + this.params.skinCling * 2.7;
     const bandY = cutY - this.info.legLen * 0.068;
     for (let i = 0; i < activeList.length; i++) {
       const u = activeList[i];
-      const t = Math.max(0, 1 - dist[u] / R);
+      const o = u * 3;
+      const chord = Math.hypot(this.restPos[o] - gRestX,
+        (this.restPos[o + 1] - gRestY) * yScale, this.restPos[o + 2] - gRestZ);
+      // Reduce anisotropy from mesh edge directions while preserving geodesic support.
+      const d = THREE.MathUtils.lerp(chord, dist[u], dist[u] / R);
+      const rounded = d < pinch ? d * d / (2 * pinch) : d - 0.5 * pinch;
+      const t = Math.max(0, 1 - rounded / (R - 0.5 * pinch));
       // Smooth hermite edge fade so perimeter meets leg with zero kink
       const edgeSmooth = t * t * (3 - 2 * t);
-      const cone = Math.pow(t, falloffPow) * (0.35 + 0.65 * edgeSmooth);
+      const cone = Math.pow(t, falloffPow) * (0.72 + 0.28 * edgeSmooth);
 
       // Strict facing-side mask: peels cleanly around tangent contour, ZERO bleed to opposite side!
       const nDot = this.restNor[u * 3] * bindNormal.x +
@@ -364,6 +372,23 @@ export class StockingCloth {
       const pt = Math.max(0, Math.min(1, (dist[u] - R * 0.62) / (R * 0.38)));
       const sidePin = 1 - facing;
       this.activePin[u] = Math.min(1, Math.max(pt * pt * (3 - 2 * pt), sidePin * 0.95));
+    }
+    // Smooth the scalar field once per grab. Short edges carry more weight,
+    // reducing sawtooth ridges on irregular triangulations without blurring
+    // the anchor or leaking displacement through a pinned border.
+    for (let pass = 0; pass < 3; pass++) {
+      for (const u of activeList) {
+        let sum = 0, weight = 0;
+        for (let k = this.adjStart[u]; k < this.adjStart[u + 1]; k += 2) {
+          const v = this.adjData[k];
+          const w = 1 / Math.max(this.edgeLen[this.adjData[k + 1]], 1e-7);
+          if (visited[v]) sum += w * this.memWeight[v];
+          weight += w;
+        }
+        const mix = 0.62 * (1 - this.activePin[u]) * Math.min(1, dist[u] / pinch);
+        this.tensionTmp[u] = THREE.MathUtils.lerp(this.memWeight[u], sum / (weight || 1), mix);
+      }
+      for (const u of activeList) this.memWeight[u] = this.tensionTmp[u];
     }
     this.memWeight[best] = 1.0;
     this.activePin[best] = 0.0;
@@ -490,8 +515,17 @@ export class StockingCloth {
   // ------------------------------------------------------------------ simulation step
   update(dt) {
     if (!this.isActive) return;
-    dt = Math.min(dt, 1 / 30);
+    // Verlet damping and stiffness are calibrated per 60 Hz step.
+    const step = 1 / 60;
+    this.timeDebt += Math.min(dt, 4 * step);
+    while (this.timeDebt >= step && this.isActive) {
+      this.timeDebt -= step;
+      this._solve(step);
+    }
+    if (!this.isActive) this.timeDebt = 0;
+  }
 
+  _solve(dt) {
     const active = this.activeParticles;
     const aLen = active.length;
     const pos = this.pos, prev = this.prevPos, rest = this.restPos, rNor = this.restNor;
@@ -599,8 +633,13 @@ export class StockingCloth {
           const r = Math.sqrt(rx * rx + rz * rz);
           if (r > 1e-6) {
             const skinR = this._sampleLegRadius(sIdx, py, Math.atan2(rz, rx)) + skinMargin;
-            if (r < skinR) {
-              const sc = skinR / r;
+            // The sampled envelope can sit above the rest mesh. During recoil
+            // cap it at the local rest radius so particles can actually settle.
+            const restR = holding ? skinR : Math.hypot(rest[o] - ax.x - ax.y * rest[o + 1],
+              rest[o + 2] - ax.z - ax.w * rest[o + 1]);
+            const limit = Math.min(skinR, restR);
+            if (r < limit) {
+              const sc = limit / r;
               pos[o] = cx + rx * sc;
               pos[o + 2] = cz + rz * sc;
             }

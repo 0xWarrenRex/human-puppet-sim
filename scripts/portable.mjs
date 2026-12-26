@@ -1,0 +1,28 @@
+import { readFile, writeFile } from 'node:fs/promises';
+
+const dist = new URL('../dist/', import.meta.url);
+const html = await readFile(new URL('index.html', dist), 'utf8');
+const scripts = [...html.matchAll(/<script type="module"[^>]* src="([^"]+)"><\/script>/g)];
+if (scripts.length !== 1 || html.includes('rel="modulepreload"')) {
+  throw new Error('Portable build expects one self-contained entry module.');
+}
+
+const files = {};
+for (const [path, type] of Object.entries({
+  './models/character.glb': 'model/gltf-binary',
+  './draco/draco_decoder.js': 'text/javascript',
+  './draco/draco_wasm_wrapper.js': 'text/javascript',
+  './draco/draco_decoder.wasm': 'application/wasm',
+})) {
+  const data = await readFile(new URL(path, dist));
+  files[path] = { type, base64: data.toString('base64') };
+}
+
+const [tag, src] = scripts[0];
+const bundle = await readFile(new URL(src, dist), 'utf8');
+const portable = html.replace(tag, () => [
+  '<script type="application/json" id="portable-assets">' + JSON.stringify(files) + '</script>',
+  '<script type="module">' + bundle.replace(/<\/script/gi, '<\\/script') + '</script>',
+].join('\n'));
+await writeFile(new URL('stocking-sim.html', dist), portable);
+console.log('Built dist/stocking-sim.html');

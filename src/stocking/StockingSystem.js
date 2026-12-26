@@ -459,6 +459,7 @@ export class StockingSystem {
       uBandOpacity: { value: 0.92 },
       uPanty: { value: 0 },
       uCrotchY: { value: I.crotchY },
+      uKneeY: { value: I.kneeY },
       uAxisL: { value: I.axisL },
       uAxisR: { value: I.axisR },
       uRefRadius: { value: I.refRadius },
@@ -750,9 +751,9 @@ varying float vStkIsLeg;`
   // ------------------------------------------------------------------ tears, progressive snags & elastic expansion
   _pickSatMode() {
     const u = Math.random();
-    if (u < 0.34) return 0; // clean single taut oval / almond
-    if (u < 0.66) return 1; // 1 asymmetric companion hole (top OR bottom)
-    if (u < 0.87) return 2; // 2 varied companion holes (split poles OR staggered pair)
+    if (u < 0.19) return 0; // clean single taut oval / almond
+    if (u < 0.60) return 1; // 1 asymmetric companion hole (top OR bottom)
+    if (u < 0.90) return 2; // 2 varied companion holes (split poles OR staggered pair)
     return 3;               // vertical figure-8 double-rupture
   }
 
@@ -865,38 +866,73 @@ varying float vStkIsLeg;`
   /**
    * Link two tears on the same vertical knit wale with a silky connecting run.
    */
-  _linkSameWale(hole) {
-    const I = this.info;
-    const s = hole.side >= 0 ? 1 : -1;
-    const ax = s >= 0 ? I.axisL : I.axisR;
-    const angOf = (pt) => Math.atan2(pt.z - (ax.z + ax.w * pt.y), pt.x - (ax.x + ax.y * pt.y));
-    const a0 = angOf(hole.center);
-    for (const other of this.holes) {
-      if (other === hole || !other.ruptured) continue;
-      if ((other.side >= 0 ? 1 : -1) !== s) continue;
-      let da = angOf(other.center) - a0;
-      da = ((da + Math.PI) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2) - Math.PI;
-      const arcX = Math.abs(da) * I.refRadius;
-      const dy = other.center.y - hole.center.y;
-      if (arcX < Math.max(hole.r, other.r) * 1.45 && Math.abs(dy) < I.legLen * 0.24) {
-        const span = Math.abs(dy) * 0.68;
-        if (dy > 0) {
-          hole.upMax = Math.max(hole.upMax, span);
-          other.downMax = Math.max(other.downMax, span);
-          other.speed = Math.max(other.speed, I.legLen * 0.22);
-        } else {
-          hole.downMax = Math.max(hole.downMax, span);
-          other.upMax = Math.max(other.upMax, span);
-          other.speed = Math.max(other.speed, I.legLen * 0.22);
-        }
+  _linkSameWale() {
+    // Link the nearest surviving opening above/below each rupture. Rebuild only
+    // when damage changes, never in the render loop. Store angular drift so
+    // different leg radii and the +/- pi seam don't split a run in the middle.
+    for (const a of this.holes) {
+      a.links = [0, 0, 0, 0];
+      if (!a.ruptured) continue;
+      for (const b of this.holes) {
+        if (a === b || !b.ruptured || a.side !== b.side) continue;
+        const { arcX, dy, da } = this._legDelta(a.center, b.center, a.side);
+        const gap = Math.abs(dy);
+        const k = dy > 0 ? 0 : 2;
+        if (gap < 1e-6 || gap > this.info.legLen * 0.25 ||
+            Math.abs(arcX) > Math.min(Math.max(a.r, b.r) * 1.38, gap * 0.46) ||
+            (a.links[k] && gap >= a.links[k])) continue;
+        a.links[k] = gap;
+        a.links[k + 1] = da;
       }
+      a.upMax = Math.max(a.upMax, a.links[0] * 0.8);
+      a.downMax = Math.max(a.downMax, a.links[2] * 0.8);
+      if (a.links[0] || a.links[2]) a.speed = Math.max(a.speed, this.info.legLen * 0.32);
+    }
+  }
+
+  // A hard pull can free a second group of loops on the same wale. Keep it
+  // independently grabbable, and never start inside the cuff or below the ankle.
+  splitRun(hole, pullY) {
+    const I = this.info;
+    if (!hole?.ruptured || hole.r > I.legLen * 0.043 || this.runLengthScale < 0.6) return;
+    const y = hole.center.y;
+    const top = this.getCutY() - this.uniforms.uBand.value * this.uniforms.uBandWidth.value;
+    const bottom = I.footY;
+    const gap = Math.max(3.15 * hole.r, 0.087 * I.legLen) * Math.min(1.42, this.runLengthScale);
+    const sign = Math.abs(pullY) > I.legLen * 0.045 ? Math.sign(pullY) : (top-y > y-bottom ? 1 : -1);
+    const ax = hole.side > 0 ? I.axisL : I.axisR;
+    for (const dir of [sign, -sign]) {
+      const dy = dir * gap;
+      if (y + dy > top - hole.r || y + dy < bottom + hole.r) continue;
+      const c = hole.center.clone();
+      c.y += dy;
+      c.x += ax.y * dy;
+      c.z += ax.w * dy;
+      if (this.holes.some(h => h !== hole && h.side === hole.side &&
+          this._legDelta(h.center, c, h.side).dist < h.r + hole.r * 1.3)) continue;
+      // Keep one short broken course at the main lip after a cascading tear.
+      if (!hole.satMode) hole.satMode = 1;
+      const split = this.beginSnag(c, hole.side, hole.r * 0.68);
+      split.aspect = 0.54;
+      split.tilt = -hole.tilt * 0.6;
+      split.satMode = 0;
+      split.openPos = 0.26;
+      split.delay = 0.11;
+      split.up = split.down = gap * 0.28;
+      if (dir > 0) hole.upMax = Math.max(hole.upMax, gap);
+      else hole.downMax = Math.max(hole.downMax, gap);
+      this._writeHoles();
+      break;
     }
   }
 
   /** Start a progressive pre-rupture snag during continuous pulling. */
   beginSnag(center, side, radius) {
     const I = this.info;
-    if (this.holes.length >= MAX_HOLES) this.holes.shift();
+    if (this.holes.length >= MAX_HOLES) {
+      this.holes.shift();
+      this._linkSameWale();
+    }
     const r = radius ?? I.legLen * THREE.MathUtils.randFloat(0.018, 0.030);
     const ls = this.runLengthScale ?? 1.0;
     const hole = {
@@ -910,12 +946,12 @@ varying float vStkIsLeg;`
       satMode: this._pickSatMode(),
       satOpen: 0,
       satDelay: THREE.MathUtils.randFloat(0.05, 0.13),
-      tilt: THREE.MathUtils.randFloat(-0.18, 0.18),
-      aspect: THREE.MathUtils.randFloat(0.52, 0.98),
+      tilt: THREE.MathUtils.randFloat(-0.28, 0.28),
+      aspect: THREE.MathUtils.randFloat(0.63, 1.08),
       up: 0,
       down: 0,
-      upMax: I.legLen * THREE.MathUtils.randFloat(0.020, 0.064) * ls,
-      downMax: I.legLen * THREE.MathUtils.randFloat(0.024, 0.076) * ls,
+      upMax: I.legLen * THREE.MathUtils.randFloat(0.044, 0.097) * ls,
+      downMax: I.legLen * THREE.MathUtils.randFloat(0.048, 0.11) * ls,
       speed: I.legLen * THREE.MathUtils.randFloat(0.16, 0.34),
     };
     this.holes.push(hole);
@@ -938,12 +974,15 @@ varying float vStkIsLeg;`
   ruptureSnag(hole) {
     if (!hole || hole.ruptured) return hole;
     hole.ruptured = true;
+    hole.delay = 0;
+    hole.upMax = Math.max(hole.upMax, hole.up);
+    hole.downMax = Math.max(hole.downMax, hole.down);
     hole.openPos = 0.48;   // starts at tiny pinpoint center
     hole.openVel = 6.2;    // rapid elastic snap outward (overshoots ~1.09 then settles at 1.0!)
     hole.satOpen = 0;
     hole.speed = Math.max(hole.speed, this.info.legLen * 0.28);
     const finalHole = this._coalesceHoles(hole);
-    this._linkSameWale(finalHole);
+    this._linkSameWale();
     this._writeHoles();
     return finalHole;
   }
@@ -991,8 +1030,8 @@ varying float vStkIsLeg;`
       best.upMax = Math.min(I.legLen * 0.18 * ls, best.upMax + I.legLen * 0.022 * boost * ls);
       best.downMax = Math.min(I.legLen * 0.20 * ls, best.downMax + I.legLen * 0.025 * boost * ls);
       best.speed = Math.max(best.speed, I.legLen * 0.24);
-      const merged = this._coalesceHoles(best);
-      this._linkSameWale(merged);
+      this._coalesceHoles(best);
+      this._linkSameWale();
       this._writeHoles();
     }
     return true;
@@ -1015,6 +1054,8 @@ varying float vStkIsLeg;`
       // Texel 2: (openAmt, tilt, aspect, satMode + satOpen * 0.99)
       const packedSat = h.satMode + Math.min(0.99, Math.max(0, h.satOpen));
       d[o + 8] = h.openPos; d[o + 9] = h.tilt; d[o + 10] = h.aspect; d[o + 11] = packedSat;
+      // Texel 3: positive vertical lengths and signed angular deltas, up then down
+      if (h.links) d.set(h.links, o + 12);
     });
     this.uniforms.uHoleCount.value = this.holes.length;
     this.holeTex.needsUpdate = true;
@@ -1101,6 +1142,16 @@ varying float vStkIsLeg;`
     // Animate damped spring-overshoot elastic hole expansion + staggered companion pops + vertical runs
     let dirty = false;
     const cdt = Math.min(dt, 1 / 30);
+    // Resolve delayed splits separately: rupture can merge and remove neighbors.
+    let due;
+    for (const h of this.holes) {
+      if (!(h.delay > 0)) continue;
+      h.delay -= cdt;
+      if (h.delay <= 0) (due ??= []).push(h);
+    }
+    if (due) {
+      for (const h of due) if (this.holes.includes(h)) this.ruptureSnag(h);
+    }
     for (const h of this.holes) {
       if (h.ruptured) {
         if (Math.abs(1.0 - h.openPos) > 0.002 || Math.abs(h.openVel) > 0.005) {
@@ -1121,12 +1172,11 @@ varying float vStkIsLeg;`
           }
           dirty = true;
         }
-        if (h.up < h.upMax || h.down < h.downMax) {
+        if (this.runSpeed > 0 && (h.up < h.upMax || h.down < h.downMax)) {
           const s = h.speed * cdt * (this.runSpeed ?? 1);
-          h.up = Math.min(h.upMax, h.up + s * (0.65 + Math.random() * 0.7));
-          h.down = Math.min(h.downMax, h.down + s * (0.65 + Math.random() * 0.7));
-          h.speed *= Math.pow(0.36, cdt);
-          if (h.speed < this.info.legLen * 0.004) { h.upMax = h.up; h.downMax = h.down; }
+          h.up = Math.min(h.upMax, h.up + s * (1.0 + 0.18 * Math.sin(h.seed)));
+          h.down = Math.min(h.downMax, h.down + s * (1.0 - 0.18 * Math.sin(h.seed)));
+          h.speed = Math.max(this.info.legLen * 0.08, h.speed * Math.pow(0.36, cdt));
           dirty = true;
         }
       }

@@ -16,10 +16,29 @@ const DEFAULT_MODEL_URL = qs.get('model') || './models/character.glb';
 const TARGET_HEIGHT = 1.65;
 
 // ------------------------------------------------------------------ loaders (offline Draco + Meshopt + FBX + OBJ)
-const dracoLoader = new DRACOLoader();
+// The portable build embeds these four assets. The normal Vite build still
+// streams them from public/ and keeps the initial JavaScript bundle small.
+const manager = new THREE.LoadingManager();
+const embedded = document.getElementById('portable-assets');
+if (embedded) {
+  const files = JSON.parse(embedded.textContent);
+  const urls = new Map();
+  manager.setURLModifier(url => {
+    if (!Object.hasOwn(files, url)) return url;
+    if (!urls.has(url)) {
+      const { base64, type } = files[url];
+      const bytes = Uint8Array.from(atob(base64), ch => ch.charCodeAt(0));
+      urls.set(url, URL.createObjectURL(new Blob([bytes], { type })));
+      files[url] = null;
+    }
+    return urls.get(url);
+  });
+  embedded.remove();
+}
+const dracoLoader = new DRACOLoader(manager);
 dracoLoader.setDecoderPath('./draco/');
 
-const gltfLoader = new GLTFLoader();
+const gltfLoader = new GLTFLoader(manager);
 gltfLoader.setDRACOLoader(dracoLoader);
 gltfLoader.setMeshoptDecoder(MeshoptDecoder);
 
@@ -73,6 +92,16 @@ scene.add(rim, rim.target);
 
 const groundMat = new THREE.MeshStandardMaterial({ color: 0x3b4852, roughness: 0.85, metalness: 0.04 });
 const ground = new THREE.Mesh(new THREE.CircleGeometry(3.2, 64), groundMat);
+// Fade the distant floor into the studio so there is no horizon through the shins.
+groundMat.transparent = true;
+groundMat.depthWrite = false;
+groundMat.onBeforeCompile = shader => {
+  shader.vertexShader = 'varying vec2 floorPos;\n' + shader.vertexShader.replace(
+    '#include <begin_vertex>', '#include <begin_vertex>\n floorPos = position.xy;');
+  shader.fragmentShader = 'varying vec2 floorPos;\n' + shader.fragmentShader.replace(
+    '#include <opaque_fragment>',
+    'diffuseColor.a *= 1.0 - smoothstep(0.38, 1.50, length(floorPos));\n#include <opaque_fragment>');
+};
 ground.rotation.x = -Math.PI / 2;
 ground.receiveShadow = true;
 scene.add(ground);
@@ -82,9 +111,9 @@ const STUDIOS = {
     bodyClass: 'studio-slate',
     keyColor: 0xfff4ea, keyInt: 2.35,
     fillColor: 0xc2d5e8, fillInt: 0.75,
-    rimColor: 0x4be0ff, rimInt: 2.1,
+    rimColor: 0x62c9de, rimInt: 1.35,
     hemiSky: 0xa8becf, hemiGround: 0x302925, hemiInt: 0.72,
-    envInt: 0.42, exposure: 1.08, ground: 0x4c5862,
+    envInt: 0.42, exposure: 1.08, ground: 0x344150,
   },
   dark: {
     bodyClass: 'studio-dark',
@@ -101,7 +130,8 @@ function applyStudio(name) {
   const s = STUDIOS[name];
   if (!s) return;
   currentStudio = name;
-  document.body.className = s.bodyClass;
+  document.body.classList.remove('studio-slate', 'studio-dark');
+  document.body.classList.add(s.bodyClass);
   key.color.setHex(s.keyColor); key.intensity = s.keyInt;
   fill.color.setHex(s.fillColor); fill.intensity = s.fillInt;
   rim.color.setHex(s.rimColor); rim.intensity = s.rimInt;
@@ -431,6 +461,16 @@ function mountSceneRoot(root, displayName, isCustom) {
       // Ensure static OBJ/FBX meshes without materials still get warm readable skin-neutral PBR material
       if (!o.material) {
         o.material = new THREE.MeshStandardMaterial({ color: 0xe6c2b0, roughness: 0.55, metalness: 0.0 });
+      }
+      // Calibrate only the bundled studio mannequin. Keep uploaded materials intact.
+      if (!isCustom && !qs.has('model') && o.material.isMeshStandardMaterial) {
+        const skin = o.material;
+        skin.normalScale.setScalar(0.26);
+        skin.metalness = 0;
+        skin.roughnessMap = null;
+        skin.roughness = 0.74;
+        skin.color.setRGB(1.38, 1.10, 1.12);
+        skin.emissive.setRGB(0.138, 0.070, 0.068);
       }
       if (!o.name) o.name = `Mesh_${meshes.length}`;
       meshes.push(o);
@@ -824,6 +864,10 @@ addEventListener('keydown', (e) => {
       if (c.property === 'showWire') { c.object.showWire = appState.showWire; c.updateDisplay(); }
     });
   }
+  if (e.key.toLowerCase() === 'f' && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) {
+    styleBrowser?.setOpen(false);
+    document.body.classList.toggle('clean-view');
+  }
   if (e.key === 'h' || e.key === 'H') {
     const h = document.getElementById('help');
     h.style.display = h.style.display === 'none' ? '' : 'none';
@@ -911,6 +955,7 @@ renderer.setAnimationLoop(() => {
   controls.update();
   clampCameraBelowWaist();
   if (interaction) interaction.update(dt);
+  document.body.classList.toggle('pulling', interaction?.state?.kind === 'pull');
   if (stockings) stockings.update(dt, t, { key, fill, rim, hemi });
   renderer.render(scene, camera);
 });

@@ -20,8 +20,8 @@ export class StockingInteraction {
     this._L = system.info.legLen;
     this.params = {
       autoTear: true,
-      tearDistance: 0.34,    // fraction of legLen before pulling snaps into a tear
-      pullRadius: 0.175,     // localized force radius (fraction of legLen)
+      tearDistance: 0.245,    // fraction of legLen before pulling snaps into a tear
+      pullRadius: 0.19,     // localized force radius (fraction of legLen)
       elasticity: 0.72,      // local XPBD edge relaxation stiffness
       skinCling: 0.22,       // concave cone sharpness (higher = tighter local cone)
       returnSpeed: 0.28,     // snappy recoil speed on release
@@ -45,12 +45,17 @@ export class StockingInteraction {
     domElement.addEventListener('pointerdown', this._onDown, { capture: true });
     domElement.addEventListener('pointermove', this._onMove);
     window.addEventListener('pointerup', this._onUp);
+    window.addEventListener('pointercancel', this._onUp);
+    window.addEventListener('blur', this._onUp);
   }
 
   dispose() {
     this.dom.removeEventListener('pointerdown', this._onDown, { capture: true });
     this.dom.removeEventListener('pointermove', this._onMove);
     window.removeEventListener('pointerup', this._onUp);
+    window.removeEventListener('pointercancel', this._onUp);
+    window.removeEventListener('blur', this._onUp);
+    this._onUp();
   }
 
   _ray(e) {
@@ -68,7 +73,7 @@ export class StockingInteraction {
   }
 
   _onDown(e) {
-    if (!this.enabled || e.button !== 0) return;
+    if (!this.enabled || this.state || e.button !== 0) return;
     const pk = this._pick(e);
     if (!pk) return;
     const u = this.sys.deformUniforms;
@@ -89,6 +94,8 @@ export class StockingInteraction {
         side: pk.side,
         w2b: pk.worldToBind,
         origin: pk.hit.point.clone(),
+        depthPull: e.shiftKey,
+        towardCamera: camDir.clone().negate().applyMatrix3(pk.worldToBind).normalize(),
         plane: new THREE.Plane().setFromNormalAndCoplanarPoint(camDir.negate(), pk.hit.point),
         snag: null,
         torn: false,
@@ -113,6 +120,7 @@ export class StockingInteraction {
     }
 
     if (this.state) {
+      this.state.pointerId = e.pointerId;
       e.stopImmediatePropagation();
       if (this.controls) this.controls.enabled = false;
       try { this.dom.setPointerCapture?.(e.pointerId); } catch {}
@@ -138,6 +146,7 @@ export class StockingInteraction {
   /** Release a programmatic pull so the cloth snaps back elastically. */
   releasePull() {
     if (this.state?.kind === 'pull') {
+      if (this.state.snag && !this.state.torn) this.sys.cancelSnag(this.state.snag);
       this.sys.cloth?.releaseGrab(0);
       this.state = null;
     }
@@ -170,6 +179,7 @@ export class StockingInteraction {
       return;
     }
 
+    if (s.programmatic || e.pointerId !== s.pointerId) return;
     if (s.kind === 'pull' && !s.torn) {
       const p = this._ray(e).ray.intersectPlane(s.plane, new THREE.Vector3());
       if (!p) return;
@@ -177,13 +187,18 @@ export class StockingInteraction {
       const d = dWorld.applyMatrix3(s.w2b);
 
       // Cap pull distance to realistic local nylon stretch
-      const maxPull = this._L * 0.42;
+      const maxPull = this._L * Math.max(0.42, this.params.tearDistance * 1.08);
       if (d.length() > maxPull) d.setLength(maxPull);
 
-      // Keep pull outside the leg surface without pushing into the flesh
-      const into = d.dot(s.normal);
-      if (into < 0) d.addScaledVector(s.normal, -into * 0.9);
-      d.addScaledVector(s.normal, Math.min(d.length() * 0.08, this._L * 0.025));
+      // Project grazing drags into an outward peel before the membrane can
+      // invert across the skin. Retain the gesture length for tear thresholds.
+      const distance = d.length();
+      const outward = d.dot(s.normal);
+      const lift = Math.max(0, distance * 0.53 - outward);
+      d.addScaledVector(s.normal, lift).setLength(distance);
+      // Shift at pickup maps planar travel to depth. The ladder stays in
+      // view when inspecting the front of a leg, including after orbiting.
+      if (s.depthPull) d.lerp(s.towardCamera.clone().multiplyScalar(distance), 0.84).setLength(distance);
 
       this.sys.cloth?.setGrabTarget(d);
     } else if (s.kind === 'press') {
@@ -206,7 +221,8 @@ export class StockingInteraction {
     }
   }
 
-  _onUp() {
+  _onUp(e) {
+    if (e?.pointerId != null && e.pointerId !== this.state?.pointerId) return;
     if (!this.state || this.state.programmatic) return;
     if (this.state.kind === 'pull') {
       if (this.state.snag && !this.state.torn) {
@@ -235,25 +251,28 @@ export class StockingInteraction {
     //   55..99% -> live vertical snag ladder unravels under increasing strain
     //   >=100%  -> SNAP! Center breaks & elastically expands outward + cloth recoils
     if (this.state && this.state.kind === 'pull' && !this.state.torn && P.autoTear) {
+      if (this.state.snag && !this.sys.holes.includes(this.state.snag)) this.state.snag = null;
       const stretch = this.sys.cloth?.getGrabStretch() || 0;
       const limit = Math.max(this._L * P.tearDistance, 1e-4);
       const ratio = stretch / limit;
 
       if (ratio >= 0.55 && ratio < 1.0) {
         if (!this.state.snag) {
-          const r = this._L * THREE.MathUtils.randFloat(0.020, 0.032) * P.holeSize;
+          const r = this._L * THREE.MathUtils.randFloat(0.018, 0.026) * P.holeSize;
           this.state.snag = this.sys.beginSnag(this.state.bind, this.state.side, r);
         }
         this.sys.updateSnag(this.state.snag, (ratio - 0.55) / 0.45);
       } else if (ratio >= 1.0) {
         this.state.torn = true;
         // If pulling near existing torn hole(s), snap their fragile membranes and merge/enlarge into a big opening!
+        let opening;
         if (this.state.snag) {
-          this.sys.ruptureSnag(this.state.snag);
+          opening = this.sys.ruptureSnag(this.state.snag);
         } else if (!this.sys.expandNearbyHole(this.state.bind, this.state.side, 1.25)) {
-          const r = this._L * THREE.MathUtils.randFloat(0.022, 0.034) * P.holeSize;
-          this.sys.addHole(this.state.bind, this.state.side, r, 1.0);
+          const r = this._L * THREE.MathUtils.randFloat(0.018, 0.026) * P.holeSize;
+          opening = this.sys.addHole(this.state.bind, this.state.side, r, 1.0);
         }
+        if (opening) this.sys.splitRun(opening, this.sys.cloth.grab?.delta.y ?? 0);
         this.onTear?.(this.state);
         // Elastic recoil snap-back when the taut nylon ruptures!
         this.sys.cloth?.releaseGrab(0.48);

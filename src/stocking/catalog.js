@@ -190,7 +190,12 @@ export const STOCKING_CATALOG = [
   // =========================================================================
   // 1. 经典纯色与透肤 (Classic Sheer & Velvet) #01 - #10
   // =========================================================================
-  make(1,  'black', 'classic', '经典雾面黑丝', 'Classic Sheer Black', BASE_DARK, {}, ['黑丝', '雾面', '珠光', '25D']),
+  make(1,  'black', 'classic', '经典雾面黑丝', 'Classic Sheer Black', BASE_DARK, {
+    color: '#111018', frostColor: '#302934', frostBody: 0.78,
+    specular: 0.012, gloss: 15, pearlEdgeStrength: 0.036, pearlPullEdge: 0.005,
+    pearlGlintStrength: 0.17, pearlGlintDensity: 0.10, weaveContrast: 0.025,
+    weaveTiling: 74, weaveNormalStr: 0.58, stretchFade: 0.24, fresnelPower: 1.13,
+  }, ['黑丝', '雾面', '珠光', '25D']),
   make(2,  'sheer_8d_black', 'classic', '8D 空气极薄黑丝', '8D Ultra-Sheer Black', BASE_DARK, {
     denier: 8, fresnelPower: 0.85, stretchFade: 0.58, frostBody: 0.45, frostFoot: 0.62, specular: 0.22,
   }, ['超薄', '空气感', '8D', '透肉']),
@@ -203,7 +208,11 @@ export const STOCKING_CATALOG = [
   make(5,  'opaque_80d_black', 'classic', '80D 哑光显瘦连裤黑丝', '80D Matte Opaque Tights', BASE_DARK, {
     denier: 80, type: 'pantyhose', stretchFade: 0.28, frostBody: 0.92, frostFoot: 0.95, specular: 0.10, pearlGlintStrength: 0.25,
   }, ['加厚', '80D', '连裤袜', '显瘦']),
-  make(6,  'white', 'classic', '经典丝光白丝', 'Classic Silk White', BASE_WHITE, {}, ['白丝', '丝光', '闪点', '28D']),
+  make(6,  'white', 'classic', '经典丝光白丝', 'Classic Silk White', BASE_WHITE, {
+    color: '#89868d', frostColor: '#d8d4dc', frostBody: 0.40, specular: 0.085,
+    gloss: 24, pearlGlintStrength: 0.56, pearlPullEdge: 0.006, weaveTiling: 78,
+    weaveNormalStr: 0.62, weaveContrast: 0.032, pearlEdgeStrength: 0.11,
+  }, ['白丝', '丝光', '闪点', '28D']),
   make(7,  'milk_white_15d', 'classic', '15D 透肤奶白丝', '15D Sheer Milky Ivory', BASE_WHITE, {
     color: '#f8efe9', denier: 15, stretchFade: 0.52, frostColor: '#fff6f0', pearlGlintStrength: 1.05,
   }, ['奶白', '透肤', '15D', '少女']),
