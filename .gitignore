@@ -7,3 +7,5 @@ dist/
 .idea/
 .DS_Store
 Thumbs.db
+target/
+.cargo/config.toml

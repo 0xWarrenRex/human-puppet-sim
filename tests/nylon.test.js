@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { StockingInteraction, StockingSystem } from '../src/stocking/index.js';
+import { STOCKING_CATALOG, StockingInteraction, StockingSystem } from '../src/stocking/index.js';
 import { HOLE_TEXELS, MAX_HOLES } from '../src/stocking/shaders.js';
 
 // Two static legs isolate the solver and run propagation from the demo asset.
@@ -171,4 +171,18 @@ test('two legs separate independently, and reset during recoil cancels both brea
   assert.equal(system.cuts.length, 0);
   assert.equal(system.uniforms.uCutCount.value, 0);
   assert.equal(system.uniforms.uHoleCount.value, 0);
+});
+
+test('back-of-knee folds are opt-in for every style and independent of ankle and tension folds', () => {
+  const u = system.uniforms;
+  for (const style of STOCKING_CATALOG) {
+    system.applyPreset(style.id);
+    assert.equal(u.uKneeWrinkle.value, 0, style.id);
+    const ankle = u.uAnkleWrinkle.value, tension = u.uWrinkleStrength.value;
+    system.setParams({ kneeWrinkle: 0.5 });
+    assert.equal(u.uKneeWrinkle.value, 0.5);
+    assert.equal(u.uAnkleWrinkle.value, ankle);
+    assert.equal(u.uWrinkleStrength.value, tension);
+  }
+  system.applyPreset('black');
 });

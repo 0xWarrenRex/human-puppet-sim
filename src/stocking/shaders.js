@@ -181,6 +181,7 @@ uniform float uFresnelPower;    // how strongly grazing angle increases opacity 
 uniform float uStretchFade;     // anatomical stretch thinning (thigh/knee)
 uniform float uStretchLighten;  // stretched fibers brighten slightly (white/grey)
 uniform float uReinforce;       // foot / toe reinforcement
+uniform float uKneeWrinkle;
 uniform float uAnkleWrinkle;    // subtle compression folds at the ankle joint
 
 // Weave micro-texture
@@ -671,14 +672,14 @@ void main() {
   float knee = (p.y - uKneeY) / uLegLen;
   float backKnee = smoothstep(0.08, 0.84, -dir.y);
   float relaxed = 1.0 - smoothstep(0.015, 0.34, liveStretch + vLift);
-  if (abs(knee) < 0.05 && backKnee > 0.0 && relaxed > 0.0) {
+  if (uKneeWrinkle > 0.0 && abs(knee) < 0.05 && backKnee > 0.0 && relaxed > 0.0) {
     float across = dir.x * side;
     float y = knee + 0.007 * across * across + 0.002 * across;
     vec3 d = vec3(y + 0.014 - 0.003 * across, y, y - 0.010 - 0.004 * across)
            / vec3(0.0036, 0.0044, 0.0029);
     vec3 weight = vec3(0.46 - 0.22 * across, 1.0, 0.38 + 0.26 * across);
     vec3 profile = exp(-d * d) * weight;
-    float strength = backKnee * relaxed * uWrinkleStrength / 9.0;
+    float strength = backKnee * relaxed * uKneeWrinkle;
     float slope = dot(d, profile) * 0.23 * strength;
     N = normalize(N + B * slope);
     creaseAO = max(creaseAO, dot(profile, vec3(0.18)) * strength);

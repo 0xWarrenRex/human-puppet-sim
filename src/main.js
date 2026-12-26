@@ -11,6 +11,9 @@ import { StockingSystem, StockingInteraction, STOCKING_PRESETS, STOCKING_TYPES, 
 import { stockingVertex, cutPars } from './stocking/shaders.js';
 import { createStyleBrowser } from './styleBrowser.js';
 
+import { version } from '../package.json';
+
+document.title += ` v${version}`;
 const qs = new URLSearchParams(location.search);
 const DEFAULT_MODEL_URL = qs.get('model') || './models/character.glb';
 const TARGET_HEIGHT = 1.65;
@@ -600,7 +603,7 @@ function syncModeButtons() {
 
 function buildGUI() {
   if (gui) gui.destroy();
-  gui = new GUI({ title: '丝袜质感模拟 · Inspector' });
+  gui = new GUI({ title: `丝袜质感模拟 · v${version}` });
 
   const st = {
     targetMesh: selectedMeshIdx,
@@ -761,6 +764,7 @@ function buildGUI() {
   g3.add(st, 'weaveTiling', 20, 110, 1).name('编织密度').onChange(set('weaveTiling'));
   g3.add(st, 'weaveNormalStr', 0, 1.5, 0.01).name('编织法线强度').onChange(set('weaveNormalStr'));
   g3.add(st, 'weaveContrast', 0, 0.12, 0.002).name('编织对比度').onChange(set('weaveContrast'));
+  g3.add(st, 'kneeWrinkle', 0, 1, 0.01).name('膝后褶皱').onChange(set('kneeWrinkle'));
   g3.add(st, 'ankleWrinkle', 0, 1.5, 0.01).name('脚踝褶皱').onChange(set('ankleWrinkle'));
   g3.add(st, 'wrinkleStrength', 0, 15, 0.1).name('拉扯/按压褶皱').onChange(set('wrinkleStrength'));
   g3.add(st, 'tensionNormalBoost', 0, 3, 0.05).name('张力法线增强').onChange(set('tensionNormalBoost'));
