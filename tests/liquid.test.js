@@ -300,3 +300,42 @@ test('an automatic pour is deterministic across render rates and eventually drie
   for(let i=0;i<360;i++) l.update(1/60);
   assert.ok(!l.dye.active && !s.uniforms.uDye.value && !l.jet.mesh.visible);
 });
+
+test('only absorbed dye leaves a temporary body imprint on rupture, even across u=0',()=>{
+  const point=position(1,0);
+  const pour=absorption=>{
+    Object.assign(l.options,{type:'jade',absorption,lifetime:3});
+    l.add(point,1);
+    l.aim({bind:point,side:1});
+    tick(24);
+    l.aim(null);
+    s.addHole(point,1,0.026*s.info.legLen);
+    tick(2);
+  };
+  pour(0);
+  assert.equal(l.bodyUniforms.uHasPrint.value,0);
+  s.clearHoles();
+  l.clear();
+  pour(80);
+  const dye=l.dye, {width:w,height:h}=dye.contact.image;
+  assert.equal(l.bodyUniforms.uHasPrint.value,1);
+  assert.ok([...dye.marks].every(i=>i>=w*h/2));
+  for(const x of [0,w-1]) assert.ok([...dye.marks].some(i=>i%w===x));
+  const original=dye.contact.image.data.slice();
+  s.clearHoles();
+  assert.ok(s.cloth.beginGrab(point,new THREE.Vector3(1,0,0),1,s.getCutY()));
+  s.cloth.setGrabTarget(new THREE.Vector3(0.08,0,0));
+  tick(12);
+  // Marks can dry out during the pull. Each surviving texel must be in
+  // the same place and fade by exactly 0.2 s / 3 s * 255.
+  assert.ok(dye.marks.size);
+  assert.ok(dye.contact.image.data.every((value,i)=>value===Math.max(0,original[i]-17)));
+  s.cloth.releaseGrab();
+  tick(180);
+  assert.equal(dye.marks.size,0);
+  assert.equal(l.bodyUniforms.uHasPrint.value,0);
+  pour(100);
+  l.clear();
+  assert.ok(!dye.marks.size && !dye.contact.image.data.some(Boolean));
+  assert.equal(l.bodyUniforms.uHasPrint.value,0);
+});

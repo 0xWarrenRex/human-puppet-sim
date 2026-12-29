@@ -120,6 +120,14 @@ const STUDIOS = {
     hemiSky: 0xa8becf, hemiGround: 0x302925, hemiInt: 0.72,
     envInt: 0.42, exposure: 1.08, ground: 0x344150,
   },
+  pearl: {
+    bodyClass: 'studio-dark',
+    keyColor: 0xfff4ed, keyInt: 1.47,
+    fillColor: 0xd1d9f5, fillInt: 0.27,
+    rimColor: 0xd1deff, rimInt: 1.16,
+    hemiSky: 0x8a90ab, hemiGround: 0x392730, hemiInt: 0.34,
+    envInt: 0.18, exposure: 0.71, ground: 0x292835,
+  },
   dark: {
     bodyClass: 'studio-dark',
     keyColor: 0xfff7f0, keyInt: 2.55,
@@ -860,13 +868,14 @@ function buildGUI() {
   g4.add(P, 'elasticity', 0.2, 0.95, 0.01).name('布料弹性松弛');
   g4.add(P, 'returnSpeed', 0.1, 0.65, 0.01).name('松手回弹速度');
   g4.add(P, 'holeSize', 0.4, 2.2, 0.05).name('破洞大小');
+  g4.add(st, 'fray', 0, 1.5, 0.01).name('破洞残丝强度').onChange(set('fray'));
   g4.add(P, 'runLength', 0.3, 2.5, 0.05).name('抽丝裂口长度');
   g4.add(P, 'runSpeed', 0, 3, 0.05).name('抽丝蔓延速度');
   g4.add({ clear: () => stockings.clearHoles() }, 'clear').name('清除所有破洞 (R)');
 
   // 6. Studio & Display
   const g5 = gui.addFolder('摄影棚与显示');
-  g5.add(st, 'studio', { '蓝灰棚拍': 'slate', '暗调聚光': 'dark' })
+  g5.add(st, 'studio', { '蓝灰棚拍': 'slate', '暗调聚光': 'dark', '珍珠柔光': 'pearl' })
     .name('布光风格')
     .onChange((v) => { appState.studio = v; applyStudio(v); });
   g5.add(st, 'showStocking').name('显示丝袜').onChange((v) => { appState.showStocking = v; stockings.setVisible(v); });
@@ -972,6 +981,28 @@ styleBrowser = createStyleBrowser({
   onSelect: (id) => selectStyle(id, { announce: true }),
 });
 
+// Reproducible close-up of the bundled model, using the same snag and
+// rupture paths as a pointer gesture. R clears the sample just like any tear.
+function showKnitDetail() {
+  const {info,cloth}=stockings;
+  const a=info.axisL;
+  for(const [u,h,r,aspect,tilt,seed,mode] of [
+    [0.274,0.686,0.0248,1.08,0.087,5.32,1],
+    [0.174,0.708,0.009,0.85,0.17,6.12,0],
+    [0.258,0.591,0.015,0.935,-0.113,41.3,0],
+  ]) {
+    const y=info.minY+h*info.legLen, angle=u*Math.PI*2;
+    const radius=cloth._sampleLegRadius(1,y,angle);
+    const point=new THREE.Vector3(a.x+a.y*y+radius*Math.cos(angle),y,a.z+a.w*y+radius*Math.sin(angle));
+    const snag=stockings.beginSnag(point,1,r*info.legLen);
+    Object.assign(snag,{aspect,tilt,seed,satMode:mode,
+      upMax:info.legLen*0.045,downMax:info.legLen*0.052});
+    stockings.ruptureSnag(snag);
+  }
+  setInteractionMode('pull');
+  document.getElementById('help').style.display='none';
+}
+
 // ------------------------------------------------------------------ automated verification helper (?test=...)
 function runTest(kind) {
   setTimeout(() => {
@@ -1034,6 +1065,7 @@ loadModelFromUrl(DEFAULT_MODEL_URL, '默认模型', false, 'glb').then((ok) => {
       stockings.liquid.options.auto=qs.get('rain')==='1';
       setInteractionMode('liquid');
     }
+    if (qs.get('detail')==='1' && !qs.has('model')) showKnitDetail();
     if (qs.has('test')) runTest(qs.get('test'));
   }
 });

@@ -31,7 +31,56 @@ export class DyeFilm {
     this.free.fill(0);
     this.bound.fill(0);
     this.map.image.data.fill(0);
+    this.contact?.image.data.fill(0);
+    this.marks?.clear();
+    this.fade=0;
     this.serial=0;
+  }
+
+  // At rupture, sample the old stain before the opening drains. Only
+  // absorbed pigment can leave an imprint, anchored on the body surface.
+  transfer(info,hole) {
+    if(!this.active || hole.severed) return;
+    const {side,center:p,r,aspect}=hole;
+    const a=side>0?info.axisL:info.axisR;
+    const radius=Math.hypot(p.x-a.x-a.y*p.y,p.z-a.z-a.w*p.y);
+    const {u,h}=coordinates(info,p,side);
+    const rx=Math.min(W/2,W*r*aspect/(2*Math.PI*radius)), ry=H*r/info.legLen;
+    const base=side>0?N:0;
+    for(let y=Math.max(0,Math.floor(h*H-ry));y<Math.min(H,h*H+ry);y++) {
+      for(let x=Math.floor(u*W-rx);x<u*W+rx;x++) {
+        const i=base+y*W+wrap(x);
+        if(this.bound[i]<0.025) continue;
+        const q=((x+0.5-u*W)/rx)**2+((y+0.5-h*H)/ry)**2;
+        if(q>=1) continue;
+        if(!this.contact) {
+          this.contact=new THREE.DataTexture(new Uint8Array(2*N),W,H*2,THREE.RedFormat);
+          this.contact.wrapS=THREE.RepeatWrapping;
+          this.contact.minFilter=this.contact.magFilter=THREE.LinearFilter;
+          this.marks=new Set();
+          this.fade=0;
+        }
+        const data=this.contact.image.data;
+        const noise=Math.sin(i*12.9898+0.31)*43758.5453;
+        const speckle=0.67+0.30*(noise-Math.floor(noise));
+        data[i]=Math.max(data[i],255*Math.min(1,this.bound[i]*1.7)*speckle*Math.min(1,(1-q)*2.5));
+        this.marks.add(i);
+      }
+    }
+    if(this.contact) this.contact.needsUpdate=true;
+  }
+
+  dryContact(dt,lifetime) {
+    if(!this.marks?.size) return;
+    this.fade+=dt*255/lifetime;
+    if(this.fade<1) return;
+    const step=Math.floor(this.fade), data=this.contact.image.data;
+    this.fade-=step;
+    for(const i of this.marks) {
+      data[i]=Math.max(0,data[i]-step);
+      if(!data[i]) this.marks.delete(i);
+    }
+    this.contact.needsUpdate=true;
   }
 
   stamp({u,h,side,circ},radius,amount) {

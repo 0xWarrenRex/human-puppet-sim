@@ -186,3 +186,19 @@ test('back-of-knee folds are opt-in for every style and independent of ankle and
   }
   system.applyPreset('black');
 });
+
+test('fray shading is shared by both passes and does not alter rupture or recoil',()=>{
+  system.applyPreset('white');
+  const h=system.addHole(point(0.62),1,L*0.023);
+  tick(48);
+  const geometry=system.holeData.slice();
+  system.setParams({fray:0});
+  assert.equal(system.backMaterial.uniforms.uFray.value,0);
+  assert.equal(system.material.uniforms.uFray.value,0);
+  assert.deepEqual(system.holeData,geometry);
+  assert.ok(system.isInHole(h.center,1));
+  system.applyPreset('black');
+  assert.equal(system.uniforms.uFray.value,1);
+  system.clearHoles();
+  assert.ok(!system.isInHole(h.center,1));
+});

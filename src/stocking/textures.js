@@ -21,19 +21,14 @@ export function createWeaveTexture(size = 512, anisotropy = 16) {
     for (let x = 0; x < size; x++) {
       const u = (x / size) * loops;
 
-      // Interlocking jersey/tricot knit: two shifted diamond/V-loop sub-grids
-      // Row-offset brick phase gives the iconic diagonal micro-mesh of sheer nylon
-      const row = Math.floor(v);
-      const fu = fract(u + (row & 1) * 0.5) - 0.5;
-      const fv = fract(v) - 0.5;
-
-      // Left and right V-legs of the knit loop (symmetric curved yarn strands)
-      const curve = 0.12 * Math.cos(fv * Math.PI);
-      const dLeft = Math.abs(fu + 0.23 - 0.22 * fv - curve * 0.35);
-      const dRight = Math.abs(fu - 0.23 + 0.22 * fv + curve * 0.35);
-
-      // Horizontal sinker / interlock bar connecting adjacent loops
-      const sinker = Math.abs(fv + 0.18 * Math.cos(fu * PI2));
+      // A narrow open loop running up each wale. Stagger adjacent courses
+      // and vary the pitch slightly without breaking the tile boundary.
+      const fu = fract(u + 0.042*Math.sin(v*PI2) + 0.056*Math.cos(v*Math.PI)) - 0.5;
+      const fv = fract(v + 0.25*Math.cos(u*Math.PI)) - 0.5;
+      const halfWidth = 0.231 + 0.089 * Math.sin(fv * PI2);
+      const dLeft = Math.abs(fu + halfWidth);
+      const dRight = Math.abs(fu - halfWidth);
+      const sinker = Math.abs(Math.abs(fv) - 0.44 + 0.15*Math.cos(PI2*fu));
 
       // Cylindrical rounded cross-section of nylon multifilament yarn
       const yarnProfile = (d, rad) => {
@@ -41,9 +36,9 @@ export function createWeaveTexture(size = 512, anisotropy = 16) {
         return Math.sqrt(Math.max(0, 1 - t * t));
       };
 
-      const hL = yarnProfile(dLeft, 0.165);
-      const hR = yarnProfile(dRight, 0.165);
-      const hS = yarnProfile(sinker, 0.155) * 0.82;
+      const hL = yarnProfile(dLeft, 0.144);
+      const hR = yarnProfile(dRight, 0.144);
+      const hS = yarnProfile(sinker, 0.098) * 0.92;
 
       // Smooth max blending where yarns cross over/under each other
       const overUnder = 0.5 + 0.5 * Math.sin((fu * 2 + fv * 2) * Math.PI);

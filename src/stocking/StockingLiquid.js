@@ -28,6 +28,7 @@ export class StockingLiquid {
     this.serial=0;
     this.wasPulled=false;
     this.length=1;
+    this.bodyUniforms = { uInkPrint:{value:null}, uHasPrint:{value:0} };
     this.uniforms = { uDyeMap:{value:null}, uDye:{value:0}, uWetMap:{value:null}, uWet:{value:0}, uWetMinY:{value:system.info.minY} };
   }
 
@@ -241,6 +242,9 @@ export class StockingLiquid {
     const thickness=clamp((this.options.viscosity-50)/50,-1,1);
     const drag=2**(thickness*(thickness>0 ? 2 : 1));
     const rain=this.options.auto && this.options.type!=='jade';
+    this.dye?.dryContact(dt,this.options.lifetime);
+    this.bodyUniforms.uInkPrint.value=this.dye?.contact ?? null;
+    this.bodyUniforms.uHasPrint.value=this.dye?.marks?.size ? 1 : 0;
     this._updateDye(dt,drag);
     if (!rain && !this.drops.length && !this.film?.active.size && !this.film?.contacts.length) return;
     this._prepare();
@@ -307,6 +311,7 @@ export class StockingLiquid {
     this.target=null;
     this.pourTime=this.dyeDebt=0;
     this.dye?.clear();
+    this.bodyUniforms.uHasPrint.value=0;
     this.uniforms.uDye.value=0;
     if(this.jet) this.jet.mesh.visible=false;
     this.uniforms.uWet.value=0;
@@ -319,6 +324,8 @@ export class StockingLiquid {
     this.film?.map.dispose();
     this.beads?.dispose();
     this.dye?.map.dispose();
+    this.dye?.contact?.dispose();
+    this.bodyUniforms.uInkPrint.value=null;
     this.jet?.dispose();
     this.jet=this.dye=null;
     this.uniforms.uDyeMap.value=null;

@@ -240,7 +240,7 @@ uniform float uPullActive;
 // Tears / ladders
 uniform sampler2D uHoleTex;
 uniform sampler2D uWetMap, uDyeMap;
-uniform float uSatin, uDye;
+uniform float uSatin, uDye, uFray;
 uniform float uWet, uWetMinY;
 uniform int   uHoleCount;
 uniform float uTime;
@@ -346,6 +346,35 @@ vec4 sampleCyl(sampler2D map, vec2 dir, float u1, float u2, float tilesU, float 
   return mix(s2, s1, smoothstep(-0.12, 0.12, dir.x));
 }
 
+// A course is a horizontal loop row. Broken rows collect at the upper
+// and lower lips, with a few taut filaments surviving between the sides.
+// q is measured in radii of the nearest opening, including satellites.
+float looseCourses(vec2 q, float radius, float seed, float pixel, float pull) {
+  float pole = sign(q.y);
+  float size = radius / uLegLen;
+  float fine = smoothstep(0.002,0.013,size);
+  float strength = (1.0-smoothstep(0.052,0.078,size)) * (1.0-smoothstep(0.5,1.55,pull));
+  float line = 0.0;
+  if (abs(q.y)<0.17 || strength<=0.0) return 0.0;
+  for (int k=0; k<6; k++) {
+    float n = float(k);
+    vec3 rnd = hash32(vec2(seed+pole*23.5,n+0.73));
+    // Vary the angle and spacing of the bunched strands at each lip.
+    float y = 0.969 - (0.034+0.043*rnd.x)*n - 0.059*rnd.y;
+    float slope = (rnd.y-0.5)*0.47;
+    float bow = (rnd.z-0.5)*0.054*(1.0-q.x*q.x);
+    float d = abs(abs(q.y)-y-slope*q.x-bow)*size;
+    float width = (0.000062+0.000093*rnd.z)*max(0.5,1.0-0.28*pull);
+    float aa = max(0.000025,pixel*0.62);
+    float opacity = (1.0-smoothstep(max(0.0,width-aa),width+aa,d))*(0.67+0.33*rnd.y);
+    float keep = 1.0-smoothstep(1.0+4.0*fine,2.0+4.0*fine,n);
+    if (k>1) keep *= smoothstep(0.18,0.51,rnd.x);
+    keep *= mix(0.35,1.0,smoothstep(0.004,0.018,size));
+    line = max(line,opacity*min(1.0,width/aa)*keep);
+  }
+  return line*strength;
+}
+
 // LOD-locked crisp stochastic pinpoint micro-glints (stay razor-sharp at every zoom!)
 float evalGlintOctave(vec2 uv, vec3 N, vec3 T, vec3 B, vec3 V, vec3 L1, vec3 L2, float density) {
   vec2 gi = floor(uv);
@@ -438,7 +467,7 @@ void main() {
   float ankleMask = ankleBand * ankleFront * uAnkleWrinkle;
 
   // ---------------- tears: taut elastic SDF + live pull-widening + progressive snag ladders ----------------
-  float minSdf = 0.25;
+  float minSdf = uLegLen;
   float holeMask = 0.0;
   float rimMask = 0.0;
   float innerShadow = 0.0;
@@ -449,6 +478,9 @@ void main() {
   float snagRung = 0.0;
   float bridgeThread = 0.0;
   vec2 rimGrad = vec2(0.0);
+  vec4 opening = vec4(0.0);
+  float lipFiber = 0.0;
+  float ladder = 0.0;
 
   // Local live cloth tension widens existing holes dynamically as nearby fabric is pulled!
   float pixelY = max(fwidth(p.y) / uLegLen, 1e-6);
@@ -491,7 +523,7 @@ void main() {
     vec2 qr = vec2(q.x * ct - q.y * st, q.x * st + q.y * ct);
 
     if (openAmt > 0.45) {
-      // Elastic spring-outward expansion from pinpoint center (can slightly overshoot >1.0 then settle!)
+      // Opening radius includes the solver’s initial overshoot.
       float expand = max(0.04, (openAmt - 0.45) / 0.55);
       float rr = r * expand * liveWiden;
 
@@ -507,12 +539,15 @@ void main() {
       float rx = aspect * 0.92;
       float ry = clamp(0.84 / sqrt(rx), 0.78, 1.25);
       vec2 qn = qw / vec2(rx, ry);
+      vec4 local = vec4(qn, rr*ry, seed);
 
       // Gentle smooth organic contour variation (NO lumpy polygons!)
       float nWarp = (fbm2(qn * 1.25 + seed * 13.7) - 0.5) * 0.15;
       // Slight scalloping where individual courses retract at different lengths.
       float tooth = vnoise(qn * vec2(6.0, 10.0) + seed) - 0.5;
-      float e = length(qn) + nWarp + tooth * 0.036;
+      float stitch = vnoise(q / uLegLen * vec2(360.0,650.0)+seed)-0.5;
+      stitch *= 1.0-smoothstep(0.5,1.5,pixelY*650.0);
+      float e = length(qn) + nWarp + tooth * 0.046 + stitch*0.034;
       float sdf = (e - 1.0) * rr * sqrt(rx * ry);
 
       // Truly varied companion holes around the main taut oval (staggered elastic pop-open via satOpen!)
@@ -529,6 +564,7 @@ void main() {
           vec2 q1 = (qr - off1) / max(vec2(s1x, s1y), vec2(1e-5));
           q1.y += 0.21 * q1.x * q1.x;
           float sdf1 = (length(q1) + (vnoise(q1 * 1.6 + seed * 19.1) - 0.5) * 0.14 - 1.0) * sqrt(s1x * s1y);
+          if (sdf1 < sdf) local = vec4((qr-off1)/max(vec2(s1x,s1y),vec2(1e-5)),s1y,seed+3.1);
           sdf = min(sdf, sdf1);
         } else if (satMode < 2.5) {
           // Mode 2: Two varied companion micro-holes (either split top & bottom OR staggered pair)
@@ -549,6 +585,8 @@ void main() {
           float s2y = rr * (0.11 + 0.16 * r1.x) * max(sPop2, 0.01);
           vec2 q2 = (qr - off2) / max(vec2(s2x, s2y), vec2(1e-5));
           float sdf2 = (length(q2) - 1.0) * sqrt(s2x * s2y);
+          if (sdf1 < sdf) local = vec4((qr-off1)/max(vec2(s1x,s1y),vec2(1e-5)),s1y,seed+3.1);
+          if (sPop2>0.05 && sdf2<min(sdf,sdf1)) local = vec4(q2,s2y,seed+9.6);
           sdf = min(sdf, min(sdf1, sPop2 > 0.05 ? sdf2 : 1.0));
         } else {
           // Mode 3: Vertical figure-8 / double-rupture along the same wale (smoothly fused taut peanut!)
@@ -559,6 +597,7 @@ void main() {
           vec2 q1 = (qr - off1) / max(vec2(s1x, s1y), vec2(1e-5));
           q1.y += 0.21 * q1.x * q1.x;
           float sdf1 = (length(q1) + (vnoise(q1 * 1.4 + seed * 23.7) - 0.5) * 0.14 - 1.0) * sqrt(s1x * s1y);
+          if (sdf1 < sdf) local = vec4((qr-off1)/max(vec2(s1x,s1y),vec2(1e-5)),s1y,seed+3.1);
           sdf = smin(sdf, sdf1, rr * 0.22);
         }
       }
@@ -566,7 +605,8 @@ void main() {
       float prevMin = minSdf;
       minSdf = smin(minSdf, sdf, max(rr * 0.09, uLegLen * 0.0004));
       if (sdf < prevMin) {
-        rimGrad = normalize(qr + vec2(1e-5));
+        opening = local;
+        rimGrad = normalize(vec2(-local.x*ct-local.y*st,local.y*ct-local.x*st)+vec2(1e-5));
       }
     } else if (openAmt > 0.02) {
       // Stage 1: Progressive live snag / unraveling horizontal ladder
@@ -602,36 +642,51 @@ void main() {
       float width = r * clamp(aspect, 0.62, 1.0) * liveWiden *
                     (0.88 - mix(0.66, 0.20, joined) * along);
       float edge = abs(x) / max(width, 1e-5);
-      float strand = vnoise(vec2(x / uLegLen * 870.0, seed));
-      float warp = cos(PI2 * (x / uLegLen * 770.0 + strand * 0.38));
-      warp *= 1.0 - smoothstep(0.22, 0.71, pixelX * 770.0);
-      float fray = (strand - 0.5) * 0.14;
-      float fade = 1.0 - smoothstep(0.73, 1.03, edge + fray);
-      float strip = lenFade * fade * (0.84 + 0.16 * strand + 0.043 * warp);
+      float wale = x/uLegLen*590.0;
+      float strand = vnoise(vec2(wale*0.73, seed));
+      float fray = (strand - 0.5) * 0.20;
+      float fade = 1.0 - smoothstep(0.69, 1.08, edge + fray);
+      float damage = vnoise(vec2(wale*0.24,q.y/r*1.4)+seed);
+      float strip = lenFade*fade*(0.21+0.43*strand+0.36*damage);
       if (strip > runMask) {
         runMask = strip;
-        float row = p.y / uLegLen * 840.0 + x*x / (r*uLegLen) * 12.0 + strand * 0.16;
-        float weft = cos(PI2 * row) * (1.0 - smoothstep(0.22, 0.6, pixelY * 840.0));
-        runRung = 0.50 + 0.12 * weft + 0.11 * warp;
+        // Open mesh where loops have slipped. Keep some longitudinal
+        // strands and let the remaining transverse rows bunch at the sides.
+        float row = q.y/uLegLen*710.0 + x*x/(r*uLegLen)*17.0
+                  + 0.15*strand + 0.39*vnoise(vec2(q.y/uLegLen*178.0,seed)) + 0.37*damage;
+        float rows = smoothstep(0.20,0.95,cos(PI2*row));
+        float ribs = smoothstep(0.25,0.97,cos(PI2*(wale+0.18*strand+0.17*damage)));
+        rows = mix(rows,0.29,smoothstep(0.24,0.6,pixelY*710.0));
+        ribs = mix(ribs,0.31,smoothstep(0.24,0.6,pixelX*590.0));
+        runRung = mix(rows,ribs,0.16+0.66*damage);
+        ladder = strip*(0.06+0.94*runRung)*(0.37+0.63*strand);
       }
       float bundle = 1.0 - smoothstep(0.0, 0.15, abs(edge - 0.94 + fray * 0.28));
       runBorder = max(runBorder, bundle * lenFade * (0.56 + 0.44 * strand));
     }
   }
 
-  // Evaluate crisp consistent physical-width hole cutout, silky rolled rim, & perimeter micro-fibers from global minSdf
-  if (minSdf < 0.04) {
-    float aaW = clamp(fwidth(minSdf) * 0.72, uLegLen * 0.00013, uLegLen * 0.0015);
-    holeMask = 1.0 - smoothstep(-aaW, aaW, minSdf);
-    float rimW = uLegLen * 0.00185;
-    rimMask = smoothstep(-aaW, rimW * 0.25, minSdf) * (1.0 - smoothstep(rimW * 0.35, rimW, minSdf));
-    innerShadow = smoothstep(-rimW * 0.55, 0.0, minSdf) * (1.0 - smoothstep(0.0, rimW * 0.2, minSdf));
-    // Micro stray fibers ONLY right along the true outer rim (never floating inside merged openings!)
-    float tf = p.y * (420.0 / max(uLegLen, 0.2));
-    float thHash = hash12(vec2(floor(tf), side * 13.7));
-    float thLine = (1.0 - smoothstep(0.05, 0.16, abs(fract(tf) - 0.5))) * step(0.78, thHash);
-    float edgeBand = smoothstep(-rimW * 0.85, 0.0, minSdf) * (1.0 - smoothstep(0.0, rimW * 0.18, minSdf));
-    bridgeThread = thLine * edgeBand;
+  // The union clips the fibers as well as the opening. A full cut has
+  // already discarded its gap before any thread shading is evaluated.
+  float aaW = clamp(fwidth(minSdf)*0.65,uLegLen*0.00007,uLegLen*0.0018);
+  if (minSdf < 0.012*uLegLen) {
+    holeMask = 1.0-smoothstep(-aaW,aaW,minSdf);
+    float noise = vnoise(wc/uLegLen*vec2(660.0,950.0));
+    float rimW = uLegLen*(0.00055+0.00068*noise);
+    rimMask = smoothstep(-aaW,rimW*0.18,minSdf)*(1.0-smoothstep(rimW*0.20,rimW+aaW,minSdf));
+    innerShadow = holeMask*exp(min(0.0,minSdf)/(uLegLen*0.0019))*(1.0-smoothstep(0.01,0.14,vLift));
+    lipFiber = 1.0-smoothstep(0.0,0.00027*uLegLen+aaW,abs(minSdf-rimW*0.19));
+    lipFiber *= (0.15+0.90*noise)*min(1.0,0.00030*uLegLen/aaW);
+    if (holeMask>0.0 && uFray>0.0 && opening.z>0.0) {
+      float pixel = max(pixelY,0.27*pixelX);
+      float fibers = looseCourses(opening.xy,opening.z,opening.w,pixel,vTension+vLift);
+      float row = p.y/uLegLen*680.0 + 0.09*sin(PI2*u1*83.0);
+      float tip = 1.0-smoothstep(0.02,0.18+min(0.28,pixel*340.0),abs(fract(row)-0.5));
+      float lengthScale = hash12(vec2(floor(row),side+sign(opening.x)*8.2));
+      tip *= smoothstep(0.48,0.95,lengthScale)*smoothstep(-0.0018*uLegLen*max(lengthScale,0.01),0.0,minSdf);
+      tip *= 1.0-smoothstep(0.35,0.85,pixel*680.0);
+      bridgeThread = clamp(max(fibers,tip)*uFray,0.0,1.0);
+    }
   }
 
   // ---------------- surface normal, tangent frame, knit weave & wrinkles ----------------
@@ -649,10 +704,14 @@ void main() {
   vec3 smoothN = N;
   // Sample hardware-mipmapped knit weave map (seamless 360° via dual branch blend!)
   float tilesU = max(8.0, floor(uWeaveTiling + 0.5));
-  float tilesV = tilesU * (1.0 / max(circ, 0.05));
+  float tilesV = tilesU * (0.92 / max(circ, 0.05));
   // Subtle UV stretch when pulled (opens the knit!)
   float liveStretch = clamp(vTension, 0.0, 1.4);
-  vec4 wSample = sampleCyl(uWeaveMap, dir, u1, u2, tilesU, yarnY * tilesV);
+  // A small, continuous bend in the needle columns around a damaged wale.
+  // Sample both angular branches at the same offset for a seamless join.
+  float curl = (0.16*rimGrad.x*exp(-abs(minSdf)/uLegLen*120.0)
+             + 0.05*sin(yarnY/uLegLen*142.0)*runMask)/tilesU;
+  vec4 wSample = sampleCyl(uWeaveMap, dir, u1+curl, u2+curl, tilesU, yarnY * tilesV);
   vec2 wN = (wSample.rg * 2.0 - 1.0);
   float yarnH = wSample.b;
   float yarnPhase = wSample.a;
@@ -1074,7 +1133,7 @@ void main() {
   base = clamp(base + creaseAO * 0.16 + patBoost * (1.0 - fauxUpperSheer * 0.85) + seamMask * 0.78, 0.0, 0.99);
 
   // Apply tear runs (warm-sheer short vertical fiber streaks + micro-weft) & live pre-rupture snag bars
-  float ladderFactor = mix(0.43, 0.79, runRung);
+  float ladderFactor = mix(0.60, 0.98, runRung);
   base = mix(base, base * ladderFactor, clamp(runMask * 1.15, 0.0, 1.0) * (1.0 - band));
   float snagFactor = mix(0.96, 0.14, snagRung);
   base = mix(base, base * snagFactor, min(1.0, snagMask * 1.24) * (1.0 - band));
@@ -1102,12 +1161,11 @@ void main() {
   alpha = clamp(alpha + boundary * 0.15 * (1.0 - holeMask), 0.0, 0.988);
 
   // Cut out holes, keeping stray bridging threads and subtle lip contact shadow
-  float holeCut = 1.0 - holeMask * (1.0 - bridgeThread * 0.72);
+  float holeCut = 1.0 - holeMask;
   // Rolled edge retains dye even where a ladder has lost most of its yarn.
   alpha = mix(alpha, max(alpha, 0.73), rimMask * 0.48 * patAlpha);
   alpha *= holeCut;
-  alpha = max(alpha, innerShadow * 0.08 * (1.0 - holeMask * 0.5));
-  alpha = max(alpha, bridgeThread * 0.58 * holeMask);
+
 
   // ---------------- studio lighting & velvety frost haze ----------------
   vec3 L1 = normalize(uKeyDir);
@@ -1175,11 +1233,13 @@ void main() {
   // Subtle Pearl sheen & Pull-fold edge highlight (tinted softly so dark stockings stay velvety!)
   float pearlEdge = pow(1.0 - nv, mix(4.6, 2.2, uPearlEdgePower)) * uPearlEdgeStrength * (0.25 + 0.75 * d1);
   float pearlPull = smoothstep(0.02, 0.14, vLift) * pow(1.0 - nv, 2.0) * uPearlPullEdge * 42.0;
-  float grain = hash12(floor(wc * uPearlGrainScale) + 3.1);
+  vec2 fiberUV = wc/uLegLen * uPearlGrainScale * vec2(3.4,2.1);
+  float grain = vnoise(fiberUV+3.1);
   // Bind-space filament variation. Fade to the average as a pixel covers several yarns.
-  float grainWeight = 1.0 - smoothstep(0.50, 2.2, length(fwidth(wc)) * uPearlGrainScale);
+  float grainWeight = 1.0 - smoothstep(0.50, 2.2, length(fwidth(fiberUV)));
   grain = mix(0.5, grain, grainWeight);
-  col *= 1.0 + (grain - 0.5) * 0.18;
+  col *= 1.0 + (grain - 0.5) * 0.29;
+  col *= 1.0 + (yarnH-0.55)*uWeaveContrast*5.1;
   float pearlGrain = (0.75 + 0.5 * grain) * (0.6 + 0.4 * yarnPhase);
   vec3 pearlTint = uSheenColor * (amb * 0.35 + uKeyColor * (0.22 + 0.62 * d1));
   spec += pearlTint * (pearlEdge + pearlPull + uPearlStrength * 0.12 * pow(1.0 - nv, 2.2) * d1) * pearlGrain * bandMatte;
@@ -1190,8 +1250,10 @@ void main() {
     vec3 H = normalize(L1 + V);
     float tx = dot(T,H) + wN.x * 0.052 + (grain-0.5)*0.035;
     float by = dot(B,H);
-    float lobe = exp(-tx*tx*104.0) + 0.32*exp(-tx*tx*19.0);
-    float thread = (0.48+0.90*yarnH)*(0.48+1.04*grain);
+    float lobe = exp(-tx*tx*119.0) + 0.43*exp(-tx*tx*14.0);
+    float secondary = dot(T,normalize(L2+V));
+    lobe += 0.18*exp(-secondary*secondary*96.0)*d2;
+    float thread = (0.23+1.31*yarnH)*(0.46+1.08*grain);
     spec += uSatin * mix(vec3(1.0),uSheenColor,0.38) * thread * bandMatte
           * lobe * exp(-by*by*4.2) * d1 * smoothstep(0.0,0.4,nv);
   }
@@ -1261,21 +1323,26 @@ void main() {
     }
   }
 
+  float inkAtLip = 0.0;
   if (uDye > 0.5) {
     vec2 texel = 1.0 / vec2(textureSize(uDyeMap,0));
     float h = clamp((p.y-uWetMinY)/uLegLen,4.0*texel.y,1.0-4.0*texel.y);
     vec2 uv = vec2(u1,0.5*h+(side>0.0 ? 0.5 : 0.0));
     uv += texel * (0.22*wN + 0.18*(grain-0.5));
     vec2 amount = texture2D(uDyeMap,uv).rg;
+    inkAtLip = smoothstep(0.015,0.31,amount.x+amount.y);
     if (amount.x+amount.y > 0.002) {
       float cloth = holeCut * patAlpha;
       float stain = (1.0-exp(-7.5*amount.y)) * cloth;
       float pool = smoothstep(0.008,0.54,amount.x) * cloth;
-      float fiber = 0.62+0.48*yarnH+0.3*grain;
-      vec3 emerald = vec3(0.001,0.109,0.044)*fiber*(0.42+0.58*d1);
+      float fiber = 0.44+0.73*yarnH+0.38*grain;
+      // An absorbed stain lives in the yarn. Under tension the open
+      // pores transmit light while a liquid pool retains its own coverage.
+      float openKnit = detached*mix(0.80,0.41,yarnH);
+      vec3 emerald = vec3(0.001,0.138,0.058)*fiber*(0.42+0.58*d1);
       col = mix(col,emerald,stain);
-      spec *= (1.0-0.85*stain)*(1.0-pool);
-      alpha += (1.0-alpha)*stain*0.98;
+      spec *= (1.0-(0.82-0.31*openKnit)*stain)*(1.0-pool);
+      alpha += (1.0-alpha)*stain*0.98*(1.0-openKnit);
       if (pool>0.0) {
         // Circumferential u increases opposite T. Only the moving surface
         // refracts light. Absorbed dye keeps the knit normal and highlights.
@@ -1293,6 +1360,22 @@ void main() {
       }
     }
   }
+
+  // Split filaments catch the strip light even when the backing fabric
+  // has been cut away. Let the skin remain visible between individual rows.
+  float loose = bridgeThread*holeMask*patAlpha;
+  vec3 yarn = mix(vec3(0.68,0.61,0.56),vec3(0.032,0.023,0.029),dye);
+  vec3 fiberLight = mix(vec3(0.96,0.90,0.86),vec3(0.21,0.23,0.27),dye)*(0.46+0.54*d1);
+  fiberLight = mix(fiberLight,fiberLight*vec3(0.18,0.61,0.35),inkAtLip);
+  yarn = mix(yarn,yarn*vec3(0.04,0.27,0.15),inkAtLip);
+  spec += fiberLight*(0.39*lipFiber+0.38*ladder*holeCut*uFray)*patAlpha;
+  float threadAlpha = loose*0.61;
+  float shade = innerShadow*0.21*(1.0-threadAlpha)*patAlpha;
+  col = mix(col,vec3(0.055,0.021,0.018),shade/max(shade+alpha*(1.0-shade),0.0001));
+  alpha += shade*(1.0-alpha);
+  col = mix(col,yarn,threadAlpha/max(0.0001,threadAlpha+alpha*(1.0-threadAlpha)));
+  alpha += threadAlpha*(1.0-alpha);
+  spec += loose*0.34*fiberLight;
 
   // ---------------- optical compositing ----------------
   float specLum = clamp(max(spec.r, max(spec.g, spec.b)), 0.0, 1.0);

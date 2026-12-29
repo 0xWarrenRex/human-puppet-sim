@@ -209,9 +209,9 @@ export const STOCKING_CATALOG = [
     denier: 80, type: 'pantyhose', stretchFade: 0.28, frostBody: 0.92, frostFoot: 0.95, specular: 0.10, pearlGlintStrength: 0.25,
   }, ['加厚', '80D', '连裤袜', '显瘦']),
   make(6,  'white', 'classic', '经典丝光白丝', 'Classic Silk White', BASE_WHITE, {
-    satin: 0.72, color: '#726e79', frostColor: '#c7c5d2', frostBody: 0.34, specular: 0.055,
+    studio: 'pearl', satin: 0.95, color: '#aaaab4', frostColor: '#b9b8c8', frostBody: 0.28, specular: 0.095,
     pearlGrainScale: 900, pearlGlintDensity: 0.13,
-    gloss: 24, pearlGlintStrength: 0.29, pearlPullEdge: 0.006, weaveTiling: 78,
+    gloss: 24, pearlGlintStrength: 0.12, pearlPullEdge: 0.006, weaveTiling: 86,
     weaveNormalStr: 0.68, weaveContrast: 0.052, pearlEdgeStrength: 0.11,
   }, ['白丝', '丝光', '闪点', '28D']),
   make(7,  'milk_white_15d', 'classic', '15D 透肤奶白丝', '15D Sheer Milky Ivory', BASE_WHITE, {

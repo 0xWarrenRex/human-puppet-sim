@@ -25,9 +25,15 @@ const portable = html.replace(tag, () => [
   '<script type="module">' + bundle.replace(/<\/script/gi, '<\\/script') + '</script>',
 ].join('\n'));
 await writeFile(new URL('stocking-sim.html', dist), portable);
-const demo = portable.replace('<body class="studio-slate">', '<body class="studio-slate" data-demo="liquid=water&amp;rain=1&amp;view=4">');
-if (demo === portable) throw new Error('Missing liquid demo entry point');
-await writeFile(new URL('stocking-liquid.html', dist), demo);
-const ink = portable.replace('<body class="studio-slate">', '<body class="studio-slate" data-demo="preset=white&amp;liquid=jade&amp;rain=1&amp;view=1">');
-await writeFile(new URL('stocking-ink.html', dist), ink);
-console.log('Built stocking-sim.html, stocking-liquid.html and stocking-ink.html');
+const demos = {
+  liquid: 'liquid=water&rain=1&view=4',
+  ink: 'preset=white&liquid=jade&rain=1&view=1',
+  detail: 'preset=white&detail=1&view=4',
+};
+for (const [name, query] of Object.entries(demos)) {
+  const demo = portable.replace('<body class="studio-slate">',
+    `<body class="studio-slate" data-demo="${query.replaceAll('&','&amp;')}">`);
+  if (demo === portable) throw new Error('Missing demo entry point');
+  await writeFile(new URL(`stocking-${name}.html`, dist), demo);
+}
+console.log('Built the standard, liquid, ink and knit detail demos.');

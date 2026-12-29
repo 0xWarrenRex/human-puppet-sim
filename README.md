@@ -4,7 +4,7 @@ Three.js 实时丝袜材质与布料交互插件，内置 100 款样式。在布
 
 Real-time hosiery for Three.js. Explore 100 procedural styles, follow drops across stretched fabric and pull the knit from a snag to a full break.
 
-**[液体演示](#液滴与湿痕) · [Liquid flow](#liquid-flow) · [中文说明](#中文说明) · [English](#english) · [插件集成](#插件集成示例) · [Plugin usage](#plugin-usage)**
+**[破洞特写](#织纹和破洞特写) · [Tear detail](#knit-and-tear-detail) · [液体演示](#液滴与湿痕) · [Liquid flow](#liquid-flow) · [中文说明](#中文说明) · [English](#english) · [插件集成](#插件集成示例) · [Plugin usage](#plugin-usage)**
 
 | 纵向丝光 · Satin sheen | 浇注分流 · Rivulets | 吸收与破口 · Stained knit |
 | :---: | :---: | :---: |
@@ -31,17 +31,29 @@ npm run dev
 
 | 任务 | 命令 | 结果 |
 | --- | --- | --- |
-| 离线体验 | `npm run portable` | 打开 `dist/stocking-ink.html` 看白丝浇墨，`dist/stocking-liquid.html` 看清水滴落，`dist/stocking-sim.html` 进入常规版。三个文件都可独立运行 |
+| 离线体验 | `npm run portable` | 打开 `dist/stocking-detail.html` 看破洞特写，`dist/stocking-ink.html` 看白丝浇墨，`dist/stocking-liquid.html` 看清水滴落，`dist/stocking-sim.html` 进入常规版。四个文件都可独立运行 |
 | 部署网站 | `npm run build` | 将整个 `dist/` 放到静态服务器，或用 `npm run preview` 在本地预览 |
 | 回归测试 | `npm test` | 验证布面碰撞、撕裂与回弹、预设、液滴汇合、湿痕和脱落 |
 
 离线文件更新后，请重新打开或刷新已有页面。右上角显示当前版本号。若看不到界面，按 `F` 退出净屏。
 
+### 织纹和破洞特写
+
+打开 `stocking-detail.html`，或给本地演示页加上 `?preset=white&detail=1&view=4`。这个入口在默认模型上预设了几处破洞，方便直接观察。按 `F` 隐藏界面，拖动背景看丝光随角度变化，按 `R` 修复后再按 `2` 自己撕开。
+
+| 白丝与松脱的针列 | 黑丝残线 | 湿布侧拉 |
+| :---: | :---: | :---: |
+| ![白丝洞缘与残丝](docs/images/knit-white.jpg) | ![黑丝近景](docs/images/knit-black.jpg) | ![湿布移开时染印留在皮肤上](docs/images/knit-pull.jpg) |
+
+- `#06` 白丝默认使用「珍珠柔光」。在「摄影棚与显示」中切换布光，在「珠光与闪点」里调节「纵向丝光」。
+- 「实时布料与撕破交互」里的「破洞残丝强度」调节小破口上的横丝和断头，范围 0–1.5，默认 1。使用 `stockings.setParams({ fray: 0 })` 可关闭这些残丝。它们由着色器绘制，跟随布面变形，不单独承力。整圈断开后上下两段之间不会留下连线。
+- 先浇翡翠墨，等布面吸收后按 `2` 撕开，再按 `1` 从洞边提拉。布面染色随织物移动，开洞时留下的浅印固定在皮肤上并逐渐变淡。效果按破口内的已吸收量估算。按 `C` 同时清除液体和染印，`R` 只修复布料。
+
 ### 液滴与湿痕
 
 **白丝浇墨**　打开离线版 `stocking-ink.html` 或在本地演示页地址后加 `?preset=white&liquid=jade&rain=1&view=1`。按 `L` 停浇，观察深色亮面逐渐流走，留下能透出织纹的绿色湿痕。按 `C` 清空，选「翡翠墨」后按住布面定点浇注，横向拖动可铺开多股细流。按 `2` 在湿痕上撕开，破口中心会排掉染液。
 
-**丝光**　选 `#06` 经典丝光白丝，在空白处拖动旋转镜头，观察沿腿部移动的柔亮光带。展开「珠光与闪点」调整「纵向丝光」，或调用 `stockings.setParams({ satin: 0.72 })`。`#01` 雾面黑丝保留较弱的丝光。膝后附加褶皱默认关闭。
+**丝光**　选 `#06` 经典丝光白丝，在空白处拖动旋转镜头，观察沿腿部移动的柔亮光带。展开「珠光与闪点」调整「纵向丝光」，或调用 `stockings.setParams({ satin: 0.95 })`。`#01` 雾面黑丝保留较弱的丝光。膝后附加褶皱默认关闭。
 
 | 固定吸收 50%，调整粘稠度 | 固定粘稠度 50%，调整吸收 |
 | :---: | :---: |
@@ -260,17 +272,25 @@ npm run dev
 
 | Task | Command | Result |
 | --- | --- | --- |
-| Offline demo | `npm run portable` | Open `dist/stocking-ink.html` for the jade pour, `dist/stocking-liquid.html` for water or `dist/stocking-sim.html` for the standard demo. Each runs offline. |
+| Offline demo | `npm run portable` | Open `dist/stocking-detail.html` for the tear close-up, `dist/stocking-ink.html` for the jade pour, `dist/stocking-liquid.html` for water or `dist/stocking-sim.html` for the standard demo. Each runs offline. |
 | Static site | `npm run build` | Serve the entire `dist/` directory. Run `npm run preview` for a local check. |
 | Regression tests | `npm test` | Check cloth contact, recoil, tearing, presets, drop merging, drying and detachment. |
 
 Reload an open offline demo after replacing the file. The upper-right panel shows the version. Press `F` to restore hidden controls.
 
+### Knit and tear detail
+
+Open `stocking-detail.html` or append `?preset=white&detail=1&view=4` to the local URL. The detail demo opens with sample tears on the bundled model. Press `F` to hide controls, orbit to see the sheen and press `R` to repair the sample. [White close-up](docs/images/knit-white.jpg) · [Black close-up](docs/images/knit-black.jpg) · [Wet pull](docs/images/knit-pull.jpg)
+
+Style `#06` starts under the Pearl studio lights (珍珠柔光). Adjust 破洞残丝强度 from 0 to 1.5 to change loose filaments around openings. The default is 1. Set `stockings.setParams({ fray: 0 })` to hide them. The shader follows the knit as it deforms. These visual strands carry no load and never span a full break.
+
+Let jade ink soak in, press `2` to tear a stained area and press `1` to lift its edge. The fabric stain moves with the knit. A fading imprint stays on the skin, estimated from absorbed pigment at rupture. Press `C` to clear both the liquid and the imprint. Press `R` to repair the fabric alone.
+
 ### Liquid flow
 
 **Jade ink on sheer white** — Open the ink demo or append `?preset=white&liquid=jade&rain=1&view=1` to the local URL. Press `L` to stop pouring. The glossy film drains away, leaving the knit visible through the stain. Press `C` to clear. In Drop mode, hold to pour and drag sideways for multiple rivulets. Press `2` to tear the stained fabric.
 
-**Sheen** — Orbit around style `#06` and adjust 纵向丝光 under 珠光与闪点, or call `stockings.setParams({ satin: 0.72 })`. Style `#01` keeps a softer matte finish. Extra knee wrinkles remain off by default.
+**Sheen** — Orbit around style `#06` and adjust 纵向丝光 under 珠光与闪点, or call `stockings.setParams({ satin: 0.95 })`. Style `#01` keeps a softer matte finish. Extra knee wrinkles remain off by default.
 
 Compare [viscosity at 10, 50 and 90%](docs/images/ink-viscosity.jpg) and [absorption at 0, 50 and 100%](docs/images/ink-absorption.jpg). Each shot follows a 1.32 s pour and a 0.35 s pause. The other slider stays at 50%. Higher absorption transfers more liquid into the fibers. Set `stockings.liquid.options.absorption = 0` to stop new uptake. Existing stains continue to fade. For the three bead types, absorption controls trail strength and volume loss during sliding.
 

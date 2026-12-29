@@ -433,6 +433,7 @@ export class StockingSystem {
       uReinforce: { value: 0.80 },
       uKneeWrinkle: { value: 0 },
       uSatin: { value: 0.1 },
+      uFray: { value: 1 },
       uAnkleWrinkle: { value: 0.85 },
 
       uWeaveMap: { value: this.weaveTex },
@@ -590,11 +591,13 @@ export class StockingSystem {
       if (!m || typeof m.clone !== 'function') return m;
       const mat = m.clone();
       mat.onBeforeCompile = (shader) => {
-        Object.assign(shader.uniforms, this.deformUniforms);
+        const {uAxisL,uAxisR,uWetMinY,uLegLen}=this.uniforms;
+        Object.assign(shader.uniforms, this.deformUniforms,this.liquid.bodyUniforms,
+          {uAxisL,uAxisR,uWetMinY,uLegLen});
         shader.vertexShader = shader.vertexShader
           .replace(
             '#include <common>',
-            `#include <common>\nattribute float aIsLeg;\nvarying vec3 vStkBind;\nvarying float vStkIsLeg;\n${deformPars}`
+            `#include <common>\nattribute float aIsLeg, aSide;\nvarying float vStkSide;\nvarying vec3 vStkBind;\nvarying float vStkIsLeg;\n${deformPars}`
           )
           .replace(
             '#include <beginnormal_vertex>',
@@ -610,7 +613,8 @@ export class StockingSystem {
             `#include <begin_vertex>
   transformed += normalize(normal) * (stkHP + stkHW);
   vStkBind = position;
-  vStkIsLeg = aIsLeg;`
+  vStkIsLeg = aIsLeg;
+  vStkSide = aSide;`
           );
 
         shader.fragmentShader = shader.fragmentShader
@@ -621,7 +625,35 @@ uniform float uCutY;
 uniform float uBand;
 uniform float uWeltIndent;
 varying vec3 vStkBind;
-varying float vStkIsLeg;`
+varying float vStkIsLeg;
+varying float vStkSide;
+uniform vec4 uAxisL, uAxisR;
+uniform float uWetMinY, uLegLen, uHasPrint;
+uniform sampler2D uInkPrint;`
+          )
+          .replace(
+            '#include <color_fragment>',
+            `#include <color_fragment>
+  float stkInk = 0.0;
+  if (uHasPrint > 0.5 && vStkIsLeg > 0.5) {
+    vec4 a = vStkSide > 0.0 ? uAxisL : uAxisR;
+    vec2 rel = vStkBind.xz - a.xz - a.yw*vStkBind.y;
+    float h = clamp((vStkBind.y-uWetMinY)/uLegLen,0.001,0.999);
+    vec2 uv = vec2(atan(rel.y,rel.x)/6.2831853,0.5*h+step(0.0,vStkSide)*0.5);
+    vec2 texel = 1.0/vec2(textureSize(uInkPrint,0));
+    vec2 dx = vec2(texel.x,0.0);
+    float ink = 0.6*texture2D(uInkPrint,uv).r
+              + 0.2*(texture2D(uInkPrint,uv-dx).r+texture2D(uInkPrint,uv+dx).r);
+    vec2 cell = floor(uv*vec2(870.0,3600.0));
+    float pores = fract(sin(dot(cell,vec2(12.9898,78.233)))*43758.5453);
+    stkInk = smoothstep(0.01,0.94,ink)*(0.80+0.14*pores);
+    diffuseColor.rgb = mix(diffuseColor.rgb,vec3(0.004,0.245,0.105),stkInk);
+  }`
+          )
+          .replace(
+            '#include <emissivemap_fragment>',
+            `#include <emissivemap_fragment>
+  totalEmissiveRadiance *= 1.0-0.85*stkInk;`
           )
           .replace(
             '#include <dithering_fragment>',
@@ -633,7 +665,7 @@ varying float vStkIsLeg;`
   #include <dithering_fragment>`
           );
       };
-      mat.customProgramCacheKey = () => 'stocking-body-v2';
+      mat.customProgramCacheKey = () => 'stocking-body-v3';
       return mat;
     });
     this._patchedMaterials = patched;
@@ -649,6 +681,7 @@ varying float vStkIsLeg;`
     const clean = {
       kneeWrinkle: 0,
       satin: 0.1,
+      fray: 1,
       patternType: 0,
       patternScale: 18,
       patternStrength: 0.6,
@@ -686,6 +719,7 @@ varying float vStkIsLeg;`
       reinforce: 'uReinforce',
       kneeWrinkle: 'uKneeWrinkle',
       satin: 'uSatin',
+      fray: 'uFray',
       ankleWrinkle: 'uAnkleWrinkle',
       weaveTiling: 'uWeaveTiling',
       weaveNormalStr: 'uWeaveNormalStr',
@@ -1062,6 +1096,7 @@ varying float vStkIsLeg;`
     hole.speed = Math.max(hole.speed, this.info.legLen * 0.28);
     const finalHole = this._coalesceHoles(hole);
     this._checkSeparation(finalHole);
+    this.liquid.dye?.transfer(this.info,finalHole);
     this._linkSameWale();
     this._writeHoles();
     return finalHole;
