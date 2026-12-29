@@ -451,7 +451,9 @@ function mountMotion(root) {
     defaults.push([input, input.value]);
     input.oninput = () => {
       settings[key] = Number(input.value) / 100;
-      motion.refreshShape();
+      // Live playback applies settings on the next simulation step. Avoid
+      // resetting pressure velocity on every pointer event during a drag.
+      if (motion.paused || motion.index < 0) motion.refreshShape();
       input.nextElementSibling.textContent = input.value + '%';
     };
     input.oninput();

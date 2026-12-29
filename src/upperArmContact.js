@@ -10,7 +10,7 @@ export class UpperArmContact {
     this.load = 0;
   }
 
-  solve(reach, lobe, inverse, chest, dt, support) {
+  solve(reach, lobe, inverse, chest, dt, support, softness = 0.68) {
     const { start, axis, delta } = this;
     const { side, center, radii, spring } = lobe;
     start.setFromMatrixPosition(reach.arm.matrixWorld).applyMatrix4(inverse);
@@ -42,7 +42,7 @@ export class UpperArmContact {
     bone.scale.z *= 1 + 0.014 * amount;
     // The tissue yields first. Rotate the shoulder to resolve excess travel
     // without lengthening the upper arm or changing the forearm direction.
-    const excess = Math.max(0, depth - amount * 0.027);
+    const excess = Math.max(0, depth - amount * (0.027 + 0.011 * softness));
     if (excess > 0) reach.deflect(chest, Math.min(0.108, excess / t));
     return this.load;
   }

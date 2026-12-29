@@ -1,3 +1,4 @@
+import { Compliance } from './compliance.js';
 import { UpperArmContact } from './upperArmContact.js';
 import { PalmSurface } from './palmSurface.js';
 import { ArmReach } from './armReach.js';
@@ -9,7 +10,7 @@ const { clamp } = MathUtils;
 // so the centre of its supporting ellipsoid is behind the pivot.
 function lobe(spring) {
   return { spring, side: Math.sign(spring.rest.x), center: new Vector3(), radii: new Vector3(),
-    volume: 1, push: new Vector3(), load: new Vector3(), depth: 0, compression: 0 };
+    response: new Compliance(), volume: 1, push: new Vector3(), load: new Vector3(), depth: 0, compression: 0 };
 }
 
 export class ChestContact {
@@ -39,6 +40,7 @@ export class ChestContact {
     this.inverse = new Matrix4();
     this.surfaces = [];
     this.drape = 0;
+    this.fabric = new Compliance();
     this.rims = [];
     this.closeWeights = [0, 0];
     this.shiftWeights = [0, 0];
@@ -84,8 +86,8 @@ export class ChestContact {
     for (const [i, {bone, rest}] of this.rims.entries()) {
       const load = i ? loadB : loadA;
       const other = i ? loadA : loadB;
-      const approach = this.drape * 0.45 + 0.70 * load + 0.26 * other;
-      this.closeWeights[i] = Math.max(engagement, MathUtils.smoothstep(approach, 0.1, 0.84));
+      const approach = this.drape * 0.32 + 0.70 * load + 0.26 * other;
+      this.closeWeights[i] = Math.max(engagement, MathUtils.smoothstep(approach, 0.14, 0.84));
       // Constrain only the normal direction. Each rim follows the vertical
       // motion and depth of its own side, with limited slip along the fold.
       const { spring } = this.lobes[i];
@@ -133,12 +135,16 @@ export class ChestContact {
     // basis so viewer scale does not change the amount of garment shear.
     const e = this.parent.matrixWorld.elements;
     const lean = -e[9] / Math.max(1e-6, Math.hypot(e[8], e[9], e[10]));
-    this.drape = swayWeight * MathUtils.smoothstep(lean, 0.04, 0.52) * (1 - settings.support * 0.28);
+    const softness = settings.softness ?? 0.68;
+    const give = softness * (1.25 - settings.support * 0.5);
+    const gravity = swayWeight * MathUtils.smoothstep(lean, 0.025, 0.43) * (1 - settings.support * 0.28);
+    const hanging = this.fabric.step(dt, gravity, settings);
+    this.drape = clamp(gravity + softness * (hanging - gravity), 0, 1);
     for (const [i, l] of this.lobes.entries()) {
       const { bone } = l.spring;
       l.volume = bone.scale.x * bone.scale.y * bone.scale.z;
-      bone.position.z += 0.011 * this.drape;
-      bone.position.y -= 0.004 * this.drape;
+      bone.position.z += (0.009 + 0.012 * give) * this.drape;
+      bone.position.y -= (0.003 + 0.016 * give) * this.drape;
       l.center.copy(bone.position);
       l.center.z -= 0.034 * bone.scale.z;
       l.radii.set(0.061, 0.056, 0.051).multiply(bone.scale);
@@ -150,7 +156,7 @@ export class ChestContact {
         this.sample(l, h.tip, 0.016);
       }
       const hand = this.hands[i];
-      this.armWeights[i] = hand.upper.solve(hand.reach, l, this.inverse, this.parent, dt, settings.support);
+      this.armWeights[i] = hand.upper.solve(hand.reach, l, this.inverse, this.parent, dt, settings.support, softness);
       // Immediate resistance on approach, slower release after the palm lifts.
       const tau = l.push.lengthSq() > l.load.lengthSq() ? 0.019 : 0.085;
       l.load.lerp(l.push, dt > 0 ? 1 - Math.exp(-dt / tau) : 1);
@@ -162,6 +168,22 @@ export class ChestContact {
       bone.position.y += l.load.y * 0.48 + l.compression * 0.18;
       bone.scale.z *= 1 - 2.8 * l.compression;
       bone.scale.y *= 1 + 2.2 * l.compression;
+    }
+
+    // A lateral load displaces material down and forward, while palm
+    // pressure lifts it. The free side follows part of the opposite load.
+    for (const [i, l] of this.lobes.entries()) {
+      const bone = l.spring.bone;
+      const lateral = this.armWeights[i];
+      const transmitted = Math.max(0, this.armWeights[1 - i] - lateral);
+      const target = lateral + 0.16 * transmitted - 0.55 * Math.min(1, l.compression / 0.026);
+      const response = clamp(l.response.step(dt, target, settings), -0.7, 1.25);
+      const shear = give * response;
+      bone.position.y -= 0.014 * shear;
+      bone.position.z += 0.010 * shear;
+      bone.position.x -= l.side * 0.005 * shear;
+      bone.scale.y *= 1 + 0.065 * shear;
+      bone.scale.z /= 1 + 0.065 * shear;
     }
 
     // Resolve overlap along the lateral axis. A pinned

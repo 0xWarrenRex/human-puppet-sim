@@ -393,3 +393,50 @@ test('Sway frame selection restores contact history and supports single-frame st
   assert.equal(m.active.get(m.index).action.time, 0);
   m.dispose();
 });
+
+test('softness changes loaded travel independently and preserves the paused frame', () => {
+  const m = character('Sway');
+  m.seekSwayFrame(420);
+  const measure = softness => {
+    m.settings.chest.softness = softness;
+    m.refreshShape();
+    assert.equal(m.paused, true);
+    assert.equal(Math.round(m.active.get(m.index).action.time * 60), 420);
+    return m.contact.lobes.map(({ spring }) => spring.rest.y - spring.bone.position.y);
+  };
+  const firm = measure(0);
+  const mid = measure(0.68);
+  const soft = measure(1);
+  assert.ok(firm[1] < mid[1] && mid[1] < soft[1]);
+  assert.ok(soft[1] - firm[1] > 0.012);
+  assert.ok(soft[1] > soft[0] + 0.008);
+  assert.deepEqual(measure(0.68), mid);
+  m.seekSwayFrame(480);
+  assert.deepEqual(m.contact.closeWeights, [0, 0]);
+  m.dispose();
+});
+
+test('pressure response lags on approach, rebounds on release and resets without a kick', async () => {
+  const { Compliance } = await import('../src/compliance.js');
+  const settings = { softness: 0.68, strength: 1, support: 0.5, damping: 0.45 };
+  const trace = fps => {
+    const response = new Compliance();
+    const result = [];
+    for (let i = 0; i < 2 * fps; i++) {
+      const x = response.step(1/fps, i < fps/2 ? 1 : 0, settings);
+      if ((i+1) % (fps/30) === 0) result.push(x);
+    }
+    return result;
+  };
+  const slow = trace(30), fast = trace(120);
+  assert.ok(slow[0] > 0 && slow[0] < 0.5);
+  assert.ok(slow[15] > 0.5 && Math.min(...slow.slice(15)) < -0.05);
+  assert.ok(Math.abs(slow.at(-1)) < 0.001);
+  assert.ok(slow.every((x, i) => Math.abs(fast[i] - x) < 1e-6));
+  const response = new Compliance();
+  response.step(1/60, 1, settings);
+  assert.equal(response.step(0, 0, settings), 0);
+  assert.equal(response.step(1/60, 0, settings), 0);
+  assert.equal(response.step(1/60, 1, { ...settings, strength: 0 }), 1);
+  assert.equal(response.step(1/60, 0, { ...settings, softness: 0 }), 0);
+});

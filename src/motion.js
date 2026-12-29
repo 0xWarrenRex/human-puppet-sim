@@ -9,7 +9,7 @@ export class MotionPlayer {
     this.clips = root.animations.filter(c => c.duration > 0 && c.tracks.length);
     this.rate = 1;
     this.settings = {
-      chest: { size: 1, support: 0.5, damping: 0.45, strength: 1 },
+      chest: { size: 1, softness: 0.68, support: 0.5, damping: 0.45, strength: 1 },
       glute: { size: 1, support: 0.5, damping: 0.45, strength: 1 },
     };
     this.springs = [];
@@ -110,6 +110,10 @@ export class MotionPlayer {
   }
 
   refreshShape() {
+    if (this.paused && this.index >= 0 && this.index === this.swayIndex) {
+      this.seekSwayFrame(this.active.get(this.index).action.time * 60);
+      return;
+    }
     this.contact?.restoreArms();
     for (const spring of this.springs) spring.pose(this.settings[spring.region]);
     this.solveContact(0);

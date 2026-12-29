@@ -67,7 +67,8 @@ export class TissueSpring {
     }
     this.lastDt = dt;
     this.delta.applyQuaternion(parent.getWorldQuaternion(this.rotation).invert());
-    const omega = 2 * Math.PI * ((hip ? 2.72 : 2.59) + 1.95 * support);
+    const stiffness = hip ? 1 : 1.17 - 0.31 * (settings.softness ?? 0.68);
+    const omega = 2 * Math.PI * ((hip ? 2.72 : 2.59) + 1.95 * support) * stiffness;
     const drag = 2 * omega * (0.18 + damping * 0.54 + support * 0.12);
     // Stiffer across the body than along the direction of gravity.
     for (const axis of ['x', 'y', 'z']) {
