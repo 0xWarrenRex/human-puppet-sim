@@ -219,7 +219,7 @@ export class StockingSystem {
           const j = si.getComponent(i, k), w = sw.getComponent(i, k);
           if (w <= 0 || j >= bones.length) continue;
           if (isLegBone[j]) legW[i] += w;
-          if (isHipBone[j]) hipW[i] += w;
+          if (isHipBone[j] || bones[j].userData.springRegion === 'glute') hipW[i] += w;
           if (w > bw) { bw = w; best = j; }
         }
         dom[i] = best >= 0 ? groupOf[best] : 'other';

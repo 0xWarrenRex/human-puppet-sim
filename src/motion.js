@@ -1,0 +1,79 @@
+import { TissueSpring } from './secondaryMotion.js';
+import { AnimationMixer, AnimationClip } from 'three';
+
+// Rebase each fade on the live weights, including when a switch interrupts a fade.
+export class MotionPlayer {
+  constructor(root, initial = 'Idle') {
+    this.root = root;
+    this.clips = root.animations.filter(c => c.duration > 0 && c.tracks.length);
+    this.rate = 1;
+    this.settings = {
+      chest: { size: 1, support: 0.5, damping: 0.45, strength: 1 },
+      glute: { size: 1, support: 0.5, damping: 0.45, strength: 1 },
+    };
+    this.springs = [];
+    root.traverse(node => {
+      if (node.isBone && Object.hasOwn(this.settings, node.userData.springRegion)) this.springs.push(new TissueSpring(node));
+    });
+    if (this.springs.length) {
+      // External viewers use baked translations. Replace only those tracks here.
+      const baked = new Set(this.springs.map(s => s.bone.name + '.position'));
+      this.clips = this.clips.map(c => new AnimationClip(c.name, c.duration,
+        c.tracks.filter(track => !baked.has(track.name)), c.blendMode));
+    }
+    this.mixer = new AnimationMixer(root);
+    this.active = new Map();
+    this.index = -1;
+    this.paused = false;
+    if (this.clips.length) {
+      this.select(Math.max(0, this.clips.findIndex(c => c.name === initial)));
+    }
+  }
+
+  select(index) {
+    if (!this.clips[index] || this.index === index) return;
+    this.paused = false;
+    this.fade = this.index < 0 ? 1 : 0;
+    this.index = index;
+    if (!this.active.has(index)) {
+      const action = this.mixer.clipAction(this.clips[index]).reset().setEffectiveWeight(0).play();
+      this.active.set(index, { action });
+    }
+    for (const entry of this.active.values()) entry.from = entry.action.getEffectiveWeight();
+    if (this.fade === 1) this.update(0);
+  }
+
+  update(dt) {
+    if (this.paused || this.index < 0) return;
+    const elapsed = Math.min(dt, 0.1) * this.rate;
+    const count = this.springs.length ? Math.max(1, Math.ceil(elapsed * 90)) : 1;
+    for (let n = 0; n < count; n++) this.advance(elapsed / count);
+  }
+
+  advance(dt) {
+    this.fade = Math.min(1, this.fade + dt / 0.28);
+    const k = this.fade * this.fade * (3 - 2 * this.fade);
+    for (const [i, { action, from }] of this.active) {
+      if (i !== this.index && this.fade === 1) {
+        action.stop();
+        this.active.delete(i);
+      } else {
+        action.setEffectiveWeight(from * (1 - k) + (i === this.index ? k : 0));
+      }
+    }
+    this.mixer.update(dt);
+    // Picking and surface-bound droplets read bone matrices before the render pass.
+    this.root.updateMatrixWorld(true);
+    for (const spring of this.springs) spring.step(dt, this.settings[spring.region]);
+  }
+
+  refreshShape() {
+    for (const spring of this.springs) spring.pose(this.settings[spring.region]);
+  }
+
+  dispose() {
+    this.mixer.stopAllAction();
+    this.mixer.uncacheRoot(this.root);
+    this.active.clear();
+  }
+}

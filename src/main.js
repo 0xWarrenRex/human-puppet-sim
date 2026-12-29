@@ -1,3 +1,6 @@
+import { followShot } from './followShot.js';
+import { HeadMosaic } from './headMosaic.js';
+import { MotionPlayer } from './motion.js';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
@@ -83,8 +86,9 @@ key.castShadow = true;
 key.shadow.mapSize.set(2048, 2048);
 key.shadow.camera.left = key.shadow.camera.bottom = -1.2;
 key.shadow.camera.right = key.shadow.camera.top = 1.2;
-key.shadow.bias = -0.0004;
-key.shadow.normalBias = 0.018;
+key.shadow.camera.far = 6;
+key.shadow.bias = -0.00016;
+key.shadow.normalBias = 0.002;
 scene.add(key, key.target);
 
 const fill = new THREE.DirectionalLight(0xc2d5e8, 0.72);
@@ -165,7 +169,10 @@ controls.minPolarAngle = Math.PI * 0.36; // keep camera below waist height
 controls.maxPolarAngle = Math.PI * 0.56; // prevent tilting up to look above the waist
 controls.update();
 
+let fullBody = false;
 function clampCameraBelowWaist() {
+  if (fullBody || viewAnim) return;
+  controls.maxDistance = 1.92;
   const dist = camera.position.distanceTo(controls.target);
   const tanHalfFov = Math.tan(THREE.MathUtils.degToRad(camera.fov * 0.5));
   const maxTargetY = Math.max(0.14, waistWorldY - dist * tanHalfFov * 0.92);
@@ -188,14 +195,34 @@ const VIEWS = [
   { pos: [0.22, 0.65, 0.78], target: [0.04, 0.62, 0.0] },
   { pos: [0.16, 0.24, 0.78], target: [0.02, 0.16, 0.0] },
   { pos: [0.0, 0.52, 1.88], target: [0.0, 0.49, 0.0] },
-  { pos: [0.10, 0.70, 0.45], target: [0.084, 0.69, 0.0] },
+  { pos: [0.10, 0.60, 0.50], target: [0.084, 0.594, 0.0] },
+  { pos: [0.24, 0.94, 4.50], target: [0, 0.94, 0] },
+  { pos: [0.48, 1.37, 2.36], target: [0, 1.34, 0] },
 ];
 let viewAnim = null;
+let following = false;
+let swayIndex = -1;
 function setView(i, instant = false) {
   const v = VIEWS[i] || VIEWS[0];
+  following = i === 7 && swayIndex >= 0 && !!mosaic;
+  if (following) {
+    motion.select(swayIndex);
+    clipSelect.selectedIndex = swayIndex;
+    syncPlayback();
+    viewAnim = null;
+  }
+  fullBody = i === 5 || i === 6 || following;
+  if (fullBody) {
+    document.getElementById('help').style.display = 'none';
+    gui?.close();
+  }
+  document.body.classList.toggle('full-body', fullBody);
+  if (fullBody) controls.maxDistance = 5.5;
   document.querySelectorAll('#views button').forEach((b) => b.classList.toggle('active', +b.dataset.view === i));
+  if (following) return;
   const to = { pos: new THREE.Vector3(...v.pos), target: new THREE.Vector3(...v.target) };
   if (instant) {
+    viewAnim = null;
     camera.position.copy(to.pos);
     controls.target.copy(to.target);
     clampCameraBelowWaist();
@@ -353,7 +380,75 @@ function disposeStockingsOnly() {
   }
 }
 
+let motion = null;
+let mosaic = null;
+const motionControls = document.getElementById('motionControls');
+const clipSelect = document.getElementById('clipSelect');
+const playback = document.getElementById('playback');
+
+function syncPlayback() {
+  playback.textContent = motion.paused ? '▶ 继续' : 'Ⅱ 暂停';
+}
+clipSelect.addEventListener('change', () => {
+  motion.select(clipSelect.selectedIndex);
+  if (motion.index === swayIndex) setView(7);
+  else if (following) setView(6);
+  syncPlayback();
+  clipSelect.blur();
+});
+playback.addEventListener('click', () => {
+  motion.paused = !motion.paused;
+  syncPlayback();
+});
+
+const speedSelect = document.getElementById('motionSpeed');
+const springPanel = document.getElementById('springPanel');
+speedSelect.onchange = () => {
+  motion.rate = Number(speedSelect.value);
+  speedSelect.blur();
+};
+function mountMotion(root) {
+  motion = new MotionPlayer(root, qs.get('motion') || 'Idle');
+  swayIndex = mosaic ? motion.clips.findIndex(c => c.name === 'Sway') : -1;
+  document.querySelector('[data-view="7"]').hidden = swayIndex < 0;
+  if (following && swayIndex < 0) setView(0, true);
+  else if (following) motion.select(swayIndex);
+  motionControls.hidden = !motion.clips.length;
+  speedSelect.value = '1';
+  springPanel.hidden = !motion.springs.length;
+  springPanel.open = false;
+  const defaults = [];
+  for (const input of springPanel.querySelectorAll('input')) {
+    const settings = motion.settings[input.closest('[data-region]').dataset.region];
+    const key = input.dataset.param;
+    input.value = Math.round(settings[key] * 100);
+    defaults.push([input, input.value]);
+    input.oninput = () => {
+      settings[key] = Number(input.value) / 100;
+      motion.refreshShape();
+      input.nextElementSibling.textContent = input.value + '%';
+    };
+    input.oninput();
+  }
+  document.getElementById('resetShape').onclick = () => {
+    for (const [input, value] of defaults) {
+      input.value = value;
+      input.oninput();
+    }
+  };
+  const labels = new Map([['Idle', '站立待机 · Idle'], ['Walk', '原地行走 · Walk'], ['Jump', '原地小跳 · Jump'], ['Sway', '前倾摆动 · Sway']]);
+  clipSelect.replaceChildren(...motion.clips.map((c, i) =>
+    new Option(labels.get(c.name) || c.name || '动画 ' + (i + 1), String(i))));
+  clipSelect.selectedIndex = motion.index;
+  syncPlayback();
+}
+
 function disposeCurrentModel() {
+  mosaic?.dispose();
+  mosaic = null;
+  motion?.dispose();
+  motion = null;
+  motionControls.hidden = true;
   disposeStockingsOnly();
   if (currentRoot) {
     scene.remove(currentRoot);
@@ -450,7 +545,7 @@ function attachStockingToMesh(meshIdx, preserveCustom = true) {
   syncModeButtons();
   styleBrowser?.setActive(stockings.presetName, { scroll: false });
   window.__demo = {
-    stockings, interaction, camera, controls, setView, applyStudio, scene, THREE,
+    stockings, interaction, motion, mosaic, camera, controls, setView, applyStudio, scene, THREE,
     loadModelFile, attachStockingToMesh, selectStyle, styleBrowser,
   };
 }
@@ -483,16 +578,8 @@ function mountSceneRoot(root, displayName, isCustom) {
       if (!o.material) {
         o.material = new THREE.MeshStandardMaterial({ color: 0xe6c2b0, roughness: 0.55, metalness: 0.0 });
       }
-      // Calibrate only the bundled studio mannequin. Keep uploaded materials intact.
-      if (!isCustom && !qs.has('model') && o.material.isMeshStandardMaterial) {
-        const skin = o.material;
-        skin.normalScale.setScalar(0.26);
-        skin.metalness = 0;
-        skin.roughnessMap = null;
-        skin.roughness = 0.74;
-        skin.color.setRGB(1.38, 1.10, 1.12);
-        skin.emissive.setRGB(0.138, 0.070, 0.068);
-      }
+      // The garment replaces body faces. It must stay visible and keep its own PBR maps.
+      if (o.userData.integratedGarment === true) return;
       if (!o.name) o.name = `Mesh_${meshes.length}`;
       meshes.push(o);
     }
@@ -534,6 +621,9 @@ function mountSceneRoot(root, displayName, isCustom) {
 
   // Auto-select safe subdivision on custom uploads unless explicitly overridden via query string
   if (isCustom) appState.subdivision = 'auto';
+  const head = root.getObjectByName('Head');
+  if (head?.isBone && head.userData.headMask) mosaic = new HeadMosaic(head);
+  mountMotion(root);
   attachStockingToMesh(bestIdx, true);
 
   applyStudio(appState.studio);
@@ -558,6 +648,7 @@ async function loadModelFromUrl(url, displayName = '默认模型', isCustom = fa
     } else {
       const gltf = await gltfLoader.loadAsync(url);
       root = gltf.scene || gltf.scenes?.[0];
+      if (root) root.animations = gltf.animations;
     }
     if (!root) throw new Error('未能解析出有效的 3D 场景');
 
@@ -736,6 +827,13 @@ function buildGUI() {
     });
   });
   gm.add({ reset: () => loadModelFromUrl(DEFAULT_MODEL_URL, '默认模型', false, 'glb') }, 'reset').name('恢复内置默认模型');
+
+  if (mosaic) {
+    const mask = gui.addFolder('头部动态马赛克');
+    mask.add(mosaic, 'enabled').name('启用遮挡');
+    mask.add(mosaic, 'padding', 1, 1.6, 0.01).name('轮廓外扩');
+    mask.add(mosaic, 'columns', 5, 18, 1).name('横向格数');
+  }
 
   // 1. Type, Preset & Adjustable Length
   const g0 = gui.addFolder('款式 / 长度 / 细分');
@@ -987,8 +1085,8 @@ function showKnitDetail() {
   const {info,cloth}=stockings;
   const a=info.axisL;
   for(const [u,h,r,aspect,tilt,seed,mode] of [
-    [0.274,0.686,0.0248,1.08,0.087,5.32,1],
-    [0.174,0.708,0.009,0.85,0.17,6.12,0],
+    [0.274,0.686,0.020,1.08,0.087,5.32,1],
+    [0.157,0.718,0.008,0.85,0.17,6.12,0],
     [0.258,0.591,0.015,0.935,-0.113,41.3,0],
   ]) {
     const y=info.minY+h*info.legLen, angle=u*Math.PI*2;
@@ -1081,12 +1179,18 @@ renderer.setAnimationLoop(() => {
     controls.target.lerpVectors(viewAnim.from.target, viewAnim.to.target, k);
     if (viewAnim.t >= 1) viewAnim = null;
   }
-  controls.update();
-  clampCameraBelowWaist();
+  motion?.update(dt);
+  if (following && motion && mosaic) {
+    followShot(camera, controls.target, mosaic, motion.active.get(swayIndex).action.time);
+  } else {
+    controls.update();
+    clampCameraBelowWaist();
+  }
   if (interaction) interaction.update(dt);
   document.body.classList.toggle('pulling', interaction?.state?.kind === 'pull');
   if (stockings) stockings.update(dt, t, { key, fill, rim, hemi });
   renderer.render(scene, camera);
+  mosaic?.render(renderer, camera);
 });
 
 addEventListener('resize', () => {

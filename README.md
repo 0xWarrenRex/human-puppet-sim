@@ -4,7 +4,11 @@ Three.js 实时丝袜材质与布料交互插件，内置 100 款样式。在布
 
 Real-time hosiery for Three.js. Explore 100 procedural styles, follow drops across stretched fabric and pull the knit from a snag to a full break.
 
-**[破洞特写](#织纹和破洞特写) · [Tear detail](#knit-and-tear-detail) · [液体演示](#液滴与湿痕) · [Liquid flow](#liquid-flow) · [中文说明](#中文说明) · [English](#english) · [插件集成](#插件集成示例) · [Plugin usage](#plugin-usage)**
+**[动作与镜头](#动作与镜头) · [Motion and camera](#motion-and-camera) · [破洞特写](#织纹和破洞特写) · [Tear detail](#knit-and-tear-detail) · [液体演示](#液滴与湿痕) · [Liquid flow](#liquid-flow) · [中文说明](#中文说明) · [English](#english) · [插件集成](#插件集成示例) · [Plugin usage](#plugin-usage)**
+
+| 待机 · Idle | 行走 · Walk | 前倾跟拍 · Sway |
+| :---: | :---: | :---: |
+| ![站立待机](docs/images/idle.jpg) | ![侧面步态](docs/images/walk.jpg) | ![俯拍视角与动态马赛克](docs/images/sway.jpg) |
 
 | 纵向丝光 · Satin sheen | 浇注分流 · Rivulets | 吸收与破口 · Stained knit |
 | :---: | :---: | :---: |
@@ -31,11 +35,25 @@ npm run dev
 
 | 任务 | 命令 | 结果 |
 | --- | --- | --- |
-| 离线体验 | `npm run portable` | 打开 `dist/stocking-detail.html` 看破洞特写，`dist/stocking-ink.html` 看白丝浇墨，`dist/stocking-liquid.html` 看清水滴落，`dist/stocking-sim.html` 进入常规版。四个文件都可独立运行 |
+| 离线体验 | `npm run portable` | 打开 `dist/stocking-detail.html` 看破洞特写，`dist/stocking-ink.html` 看白丝浇墨，`dist/stocking-liquid.html` 看清水滴落，`dist/stocking-sim.html` 进入常规版。动作演示见下方，七个文件均可独立运行 |
 | 部署网站 | `npm run build` | 将整个 `dist/` 放到静态服务器，或用 `npm run preview` 在本地预览 |
 | 回归测试 | `npm test` | 验证布面碰撞、撕裂与回弹、预设、液滴汇合、湿痕和脱落 |
 
 离线文件更新后，请重新打开或刷新已有页面。右上角显示当前版本号。若看不到界面，按 `F` 退出净屏。
+
+### 动作与镜头
+
+打开 `dist/stocking-sway.html`，或在本地地址后加 `?view=7&motion=Sway`。按 **F** 隐藏界面。16 秒循环中，角色前倾、移重和转肩，镜头正面俯拍，随动作推近和拉远，末段放慢。竖屏 9∶16 最接近预设构图。
+
+| 想看什么 | 操作 |
+| --- | --- |
+| 全身步态与落地 | 打开 `stocking-motion.html` 或选 VIEW 06，在顶部选择站立待机、原地行走或原地小跳 |
+| 胸部与臀部动态 | 在「体型与动态」分别调整大小（65%–145%）、幅度、支撑和阻尼。幅度降到 0 可关闭该部位的回弹。点「恢复默认」重置两组参数 |
+| 检查局部变形 | 打开 `stocking-upper.html` 或选 VIEW 07，拖动背景绕到侧面或背面。可暂停后调大小，或选 0.5×、0.25× 慢放。暂停只冻结角色与跟拍镜头，丝袜交互仍然可用 |
+| 切换跟拍 | 选「前倾摆动」或 VIEW 08 开启跟拍。选 VIEW 06 或 07 保持当前动作并恢复自由镜头 |
+| 调整遮挡 | 右上角「头部动态马赛克」控制开关、轮廓外扩和横向格数。遮罩在网页渲染时逐帧采样，净屏时也会保留。单独打开 GLB 时不包含遮罩 |
+
+内置角色有 27 根骨骼和 4 个循环动作。皮肤、衣料与包边各自使用独立的 PBR 材质，接缝共享蒙皮权重。衣物与身体连在同一表面。四根局部骨骼根据躯干和骨盆的加速度计算回弹。GLB 内保存默认回弹轨道，网页加载后用实时求解替换。自定义模型可播放自带动作，体型、跟拍和遮罩需要对应的骨骼标记。
 
 ### 织纹和破洞特写
 
@@ -138,14 +156,14 @@ npm run dev
   - 支持点击上传或直接拖拽本地 **`.glb / .gltf / .vrm / .fbx / .obj`** 模型（内置离线 Draco 与 Meshopt 解码器）。
   - 兼容主流骨骼命名（Blender / Rigify / Auto-Rig Pro / Mixamo / VRM / Unity / UE / MMD），无骨骼模型自动启用几何裆部间隙与腿部包络识别，并支持一键切换目标网格与 180° 转身。
 - **腰部以下镜头约束**
-  - 按加载模型的实际腰线高度动态约束平移目标、俯仰极角与最远缩放距离，始终聚焦腿部与丝袜细节。
+  - 按加载模型的实际腰线高度动态约束平移目标、俯仰极角与最远缩放距离，在 VIEW 01–05 聚焦腿部与丝袜细节。
 
 ### 交互与快捷键
 
 | 操作 / 按键 | 功能说明 |
 | --- | --- |
 | 左键拖动丝袜 | 按当前模式执行 **拉扯（PULL）** / **撕破（TEAR）** / **按压（PRESS）** |
-| 左键空白处 / 右键 / 滚轮 | 旋转视角 / 平移 / 缩放（限制在腰部以下） |
+| 左键空白处 / 右键 / 滚轮 | 旋转视角 / 平移 / 缩放（VIEW 01–05 限制在腰部以下，VIEW 08 自动跟随） |
 | 拖入模型文件 | 直接加载本地 `.glb / .gltf / .vrm / .fbx / .obj` 并自动套上丝袜 |
 | `G` | 打开 / 关闭 **100 款丝袜样式库** 侧边画廊（`Esc` 关闭） |
 | `[` / `]` | 切换到上一款 / 下一款丝袜样式 |
@@ -208,6 +226,10 @@ stockings.update(dt, elapsed);
 ├── index.html                    # 演示页面、交互 HUD 与 100 款样式画廊
 ├── src/
 │   ├── main.js                   # 演示摄影棚、多格式上传与参数面板
+│   ├── motion.js                 # 循环播放、变速与动作混合
+│   ├── secondaryMotion.js        # 体型与弹性骨骼
+│   ├── headMosaic.js             # 头部二维马赛克
+│   ├── followShot.js             # 俯拍镜头轨迹
 │   ├── styleBrowser.js           # 100 款丝袜样式库搜索、分类与实时预览卡片
 │   └── stocking/                 # 可复用丝袜插件核心模块
 │       ├── index.js              # 统一导出入口
@@ -227,6 +249,7 @@ stockings.update(dt, elapsed);
 │   ├── draco/                    # 离线 Draco 解码器
 │   └── models/                   # 默认演示模型
 ├── docs/images/                  # 演示截图
+├── tests/motion.test.js          # 蒙皮、动作和二次运动回归测试
 ├── tests/liquid.test.js          # 液体回归测试
 ├── tests/nylon.test.js           # 布料与材质回归测试
 └── scripts/
@@ -277,6 +300,20 @@ npm run dev
 | Regression tests | `npm test` | Check cloth contact, recoil, tearing, presets, drop merging, drying and detachment. |
 
 Reload an open offline demo after replacing the file. The upper-right panel shows the version. Press `F` to restore hidden controls.
+
+### Motion and camera
+
+Open `dist/stocking-sway.html` or append `?view=7&motion=Sway` to the local URL. Press **F** for a clean view. The 16-second loop follows a forward lean, weight shifts and shoulder turns from a high front angle. The camera pushes in and pulls back before the movement slows. Use a 9∶16 portrait window for the intended framing.
+
+| Goal | Control |
+| --- | --- |
+| Check gait and landing | Open `stocking-motion.html` or VIEW 06. Select Idle, Walk or Jump. All clips loop in place. |
+| Adjust shape and motion | Under 体型与动态, set size (65%–145%), strength, support and damping independently for the chest and glutes. Zero strength disables the selected response. 恢复默认 resets both groups. |
+| Inspect deformation | Open `stocking-upper.html` or VIEW 07 and orbit to the side or back. Pause to edit size or use 0.5× and 0.25× playback. Pausing freezes the character and follow camera while keeping the fabric interactive. |
+| Switch cameras | Sway or VIEW 08 starts the follow shot. VIEW 06 and 07 restore manual control while keeping the current clip. |
+| Adjust head masking | Open 头部动态马赛克 in the inspector to adjust coverage and grid width. The browser samples a moving screen-space mosaic even in clean view. A standalone GLB viewer will show the unmasked model. |
+
+The character uses 27 joints and four looping clips. Skin, fabric and piping have separate PBR materials and matching weights along shared seams. The garment forms part of the body surface. Four secondary joints respond to chest and pelvis acceleration. The browser replaces their baked GLB tracks with live simulation. Uploaded models can play their own clips. Shape controls, the follow camera and the mask depend on the bundled rig metadata.
 
 ### Knit and tear detail
 
@@ -342,7 +379,7 @@ The demo model has calibrated skin color and roughness. Uploaded characters keep
   | `#91 – #100` | **Crystal & Editorial** | Crystal Rhinestone Studded (Black/Nude), Celestial Starry Silver & Gilded Gold, Burgundy/Emerald/Klein Blue Jewel Tones, Peep Open-Toe (Nude/Black), Footless Dance Tights |
 
 - **Welded-Normal Adaptive PN-Triangle Tessellation (`tessellatePN`)**
-  - Selectively refines leg and hip geometry into smooth curved triangles (~50k tris at 4×, with automatic subdivision budgeting for custom uploads) without UV seam cracks or inflating upper-body triangle counts.
+  - Selectively refines leg and hip geometry into smooth curved triangles (~51k stocking triangles on the bundled model, with automatic subdivision for custom uploads) without UV seam cracks or inflating upper-body triangle counts.
 - **Physically-Inspired Sheer Nylon Shader & Procedural Pattern Engine**
   - **Procedural Hardware-Mipmapped Weave**  512×512 seamless interlocking knit normal & pore texture with branch-cut-free cylindrical mapping. Knit pores dynamically open under live cloth tension.
   - **Frost & Beer-Lambert Translucency**  Warm skin transmission at normal incidence with smooth grazing-angle darkening, independent leg/foot frost coverage, stretch-clearing frost haze, and silhouette boundary density.
@@ -358,14 +395,14 @@ The demo model has calibrated skin color and roughness. Uploaded characters keep
   - Load local **`.glb`, `.gltf`, `.vrm`, `.fbx`, or `.obj`** models via the upload button or drag-and-drop (bundled with offline Draco and Meshopt decoders).
   - Supports major rig conventions (Blender, Rigify, Auto-Rig Pro, Mixamo, VRM, Unity, UE, MMD) with automatic geometric crotch-gap & leg-envelope fallback for unrigged static meshes, plus 1-click target mesh switching and 180° flip.
 - **Waist-Down Camera Bounds**
-  - Dynamically calibrates orbit polar angles, vertical pan ceiling, and maximum zoom distance to each model's waist height to keep focus cleanly below the waist.
+  - Dynamically calibrates orbit polar angles, vertical pan ceiling, and maximum zoom distance to each model's waist height for the five waist-down views.
 
 ### Controls & Shortcuts
 
 | Input / Key | Action |
 | --- | --- |
 | Left-drag on stocking | Use the selected tool **PULL** / **TEAR** / **PRESS** |
-| Left-drag empty / Right-drag / Scroll | Orbit / Pan / Zoom (constrained below waist) |
+| Left-drag empty / Right-drag / Scroll | Orbit / Pan / Zoom (waist-down in VIEW 01–05, automated in VIEW 08) |
 | Drag & drop file onto viewport | Load `.glb / .gltf / .vrm / .fbx / .obj` and fit stockings automatically |
 | `G` | Toggle the **100-Style Visual Gallery** drawer (`Esc` to close) |
 | `[` / `]` | Step to previous / next stocking style |

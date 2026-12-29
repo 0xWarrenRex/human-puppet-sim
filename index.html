@@ -28,7 +28,28 @@
     body.gallery-open #views { left: 382px; }
     body.gallery-open #help { opacity: 0; pointer-events: none; transform: translateY(-6px); }
 
-    #topbar button, #views button {
+    #motionControls:not([hidden]) { display: flex; align-items: center; gap: 5px; }
+    #clipSelect { max-width: min(190px, 62vw); color-scheme: dark; }
+    body.full-body #stats { display: none; }
+    body:has(#springPanel[open]) #help { opacity: 0; }
+    #springPanel[open] summary { background: #4a7894; }
+    #springPanel section {
+      position: absolute; top: calc(100% + 8px); left: 0; width: 230px;
+      padding: 12px; border-radius: 8px; border: 1px solid #525f6d;
+      background: #13222ef5; color: #e4edf3; font: 12px system-ui; z-index: 2;
+    }
+    #springPanel h4 { color: #a9d9f3; margin: 4px 0; }
+    #springPanel section { max-height: 55vh; overflow-y: auto; }
+    #springPanel label { white-space: nowrap; display: flex; align-items: center; gap: 6px; line-height: 30px; }
+    #springPanel input { min-width: 0; flex: 1; accent-color: #a2d7f7; }
+    #springPanel output { margin-left: auto; font-variant-numeric: tabular-nums; }
+    #motionSpeed { color-scheme: dark; }
+    @media(max-width: 600px) {
+      #motionControls { flex-wrap: wrap; }
+      #springPanel section { padding: 6px 10px; }
+      #clipSelect, #motionSpeed, #springPanel summary { padding-inline: 4px !important; }
+    }
+    #springPanel summary, #motionSpeed, #clipSelect, #topbar button, #views button {
       font: 600 11px system-ui, "Microsoft YaHei", sans-serif;
       letter-spacing: .04em;
       color: #e4edf3;
@@ -327,6 +348,33 @@
       <button data-mode="liquid" title="点击滴液，长按或拖动连续添加 (4)">滴液 DROP</button>
     </div>
     <div class="sep"></div>
+    <div id="motionControls" hidden>
+      <select id="clipSelect" aria-label="选择角色动画"></select>
+      <select id="motionSpeed" aria-label="动作播放速度">
+        <option value="1">1×</option><option value="0.5">0.5×</option><option value="0.25">0.25×</option>
+      </select>
+      <button id="playback" type="button" title="暂停或继续角色动画">Ⅱ 暂停</button>
+      <details id="springPanel" hidden>
+        <summary>体型与动态</summary>
+        <section>
+          <div data-region="chest">
+            <h4>胸部</h4>
+            <label>大小<input type="range" data-param="size" min="65" max="145"><output></output></label>
+            <label>幅度<input type="range" data-param="strength" min="0" max="150"><output></output></label>
+            <label>支撑<input type="range" data-param="support" min="0" max="100"><output></output></label>
+            <label>阻尼<input type="range" data-param="damping" min="0" max="100"><output></output></label>
+          </div>
+          <div data-region="glute">
+            <h4>臀部</h4>
+            <label>大小<input type="range" data-param="size" min="65" max="145"><output></output></label>
+            <label>幅度<input type="range" data-param="strength" min="0" max="150"><output></output></label>
+            <label>支撑<input type="range" data-param="support" min="0" max="100"><output></output></label>
+            <label>阻尼<input type="range" data-param="damping" min="0" max="100"><output></output></label>
+          </div>
+          <button id="resetShape" type="button">恢复默认</button>
+        </section>
+      </details>
+    </div>
     <div id="styleQuick">
       <button id="btnGallery" aria-expanded="false" aria-controls="styleDrawer" title="浏览与搜索 100 款精选丝袜样式 (快捷键 G)">✦ 100款样式库</button>
       <button id="btnPrevStyle" title="上一款样式 ([)">◀</button>
@@ -393,6 +441,9 @@
     <button data-view="2">VIEW 03 · 脚踝</button>
     <button data-view="3">VIEW 04 · 腿部全景</button>
     <button data-view="4">VIEW 05 · 液滴微距</button>
+    <button data-view="5">VIEW 06 · 全身动画</button>
+    <button data-view="6">VIEW 07 · 上半身</button>
+    <button data-view="7" hidden>VIEW 08 · 俯拍跟随</button>
   </div>
   <div id="stats">初始化…</div>
   <script type="module" src="/src/main.js"></script>

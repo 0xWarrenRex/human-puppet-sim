@@ -26,6 +26,9 @@ const portable = html.replace(tag, () => [
 ].join('\n'));
 await writeFile(new URL('stocking-sim.html', dist), portable);
 const demos = {
+  sway: 'view=7&motion=Sway',
+  upper: 'view=6&motion=Walk',
+  motion: 'view=5&motion=Idle',
   liquid: 'liquid=water&rain=1&view=4',
   ink: 'preset=white&liquid=jade&rain=1&view=1',
   detail: 'preset=white&detail=1&view=4',
@@ -36,4 +39,4 @@ for (const [name, query] of Object.entries(demos)) {
   if (demo === portable) throw new Error('Missing demo entry point');
   await writeFile(new URL(`stocking-${name}.html`, dist), demo);
 }
-console.log('Built the standard, liquid, ink and knit detail demos.');
+console.log('Built the standard, sway, upper body, motion, liquid, ink and knit detail demos.');
