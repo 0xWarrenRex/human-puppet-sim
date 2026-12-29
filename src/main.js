@@ -35,7 +35,9 @@ if (embedded) {
     if (!Object.hasOwn(files, url)) return url;
     if (!urls.has(url)) {
       const { base64, type } = files[url];
-      const bytes = Uint8Array.from(atob(base64), ch => ch.charCodeAt(0));
+      // Portable files use the URL-safe alphabet. Also accept older bundles.
+      const encoded = base64.replace(/-/g, '+').replace(/_/g, '/');
+      const bytes = Uint8Array.from(atob(encoded), ch => ch.charCodeAt(0));
       urls.set(url, URL.createObjectURL(new Blob([bytes], { type })));
       files[url] = null;
     }
@@ -388,13 +390,29 @@ const playback = document.getElementById('playback');
 
 const contactTime = document.getElementById('contactTime');
 const contactSeek = document.getElementById('contactSeek');
+const seekLabel = document.getElementById('seekLabel');
+function updateTimeline() {
+  if (contactTime.hidden) return;
+  const clip = motion.clips[motion.index];
+  const t = motion.active.get(motion.index).action.time;
+  const sway = motion.index === motion.swayIndex;
+  const frame = Math.min(Math.round(t * 60), Math.round(clip.duration * 60) - 1);
+  contactSeek.value = sway ? frame : Math.round(1000 * t / clip.duration);
+  seekLabel.textContent = sway ? (frame / 60).toFixed(2) + ' 秒' : '接触进度';
+}
 contactSeek.oninput = () => {
-  motion.seekContact(contactSeek.valueAsNumber / 1000);
+  const value = contactSeek.valueAsNumber;
+  if (motion.index === motion.swayIndex) motion.seekSwayFrame(value);
+  else motion.seekContact(value / 1000);
   syncPlayback();
 };
 
 function syncPlayback() {
-  contactTime.hidden = motion.contactIndex < 0 || motion.index !== motion.contactIndex;
+  const sway = motion.index >= 0 && motion.index === motion.swayIndex;
+  contactTime.hidden = !sway && (motion.contactIndex < 0 || motion.index !== motion.contactIndex);
+  contactSeek.max = sway ? Math.max(0, Math.round(motion.clips[motion.index].duration * 60) - 1) : 1000;
+  contactSeek.setAttribute('aria-label', sway ? '前倾摆动帧序号' : '接触进度');
+  updateTimeline();
   playback.textContent = motion.paused ? '▶ 继续' : 'Ⅱ 暂停';
 }
 clipSelect.addEventListener('change', () => {
@@ -1166,6 +1184,10 @@ function runTest(kind) {
 loadModelFromUrl(DEFAULT_MODEL_URL, '默认模型', false, 'glb').then((ok) => {
   if (ok) {
     setView(+(qs.get('view') || 0), true);
+    if (following && qs.has('frame')) {
+      motion.seekSwayFrame(Number(qs.get('frame')));
+      syncPlayback();
+    }
     if (LIQUID_TYPES.includes(qs.get('liquid'))) {
       stockings.liquid.options.type=qs.get('liquid');
       stockings.liquid.options.auto=qs.get('rain')==='1';
@@ -1188,10 +1210,7 @@ renderer.setAnimationLoop(() => {
     if (viewAnim.t >= 1) viewAnim = null;
   }
   motion?.update(dt);
-  if (motion && !contactTime.hidden && !motion.paused) {
-    const action = motion.active.get(motion.index).action;
-    contactSeek.value = Math.round(1000 * action.time / action.getClip().duration);
-  }
+  if (motion && !motion.paused) updateTimeline();
   if (following && motion && mosaic) {
     followShot(camera, controls.target, mosaic, motion.active.get(swayIndex).action.time);
   } else {

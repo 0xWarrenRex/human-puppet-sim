@@ -19,6 +19,10 @@ export class ChestContact {
       root.getObjectByName('Fingers_' + side)]);
     if (pair.length !== 2 || hands.flat().some(b => !b?.isBone)) return null;
     const contact = new ChestContact(pair, hands);
+    const rims = ['Medial_L', 'Medial_R'].map(name => root.getObjectByName(name));
+    if (rims.every(b => b?.isBone && b.userData.medialContact && b.parent === contact.parent)) {
+      contact.rims = rims.map(bone => ({ bone, rest: bone.position.clone() }));
+    }
     root.traverse(node => {
       const dict = node.morphTargetDictionary;
       if (dict?.Palm_L === 0 && dict.Palm_R === 1 && dict.CenterPress === 2) {
@@ -35,6 +39,8 @@ export class ChestContact {
     this.inverse = new Matrix4();
     this.surfaces = [];
     this.drape = 0;
+    this.rims = [];
+    this.closeWeights = [0, 0];
     this.shiftWeights = [0, 0];
     this.armWeights = [0, 0];
     this.weights = [0, 0, 0];
@@ -61,6 +67,35 @@ export class ChestContact {
 
   restoreArms() {
     for (const h of this.hands) h.reach.restore();
+  }
+
+  // Two independently bound inner surfaces share a moving contact plane.
+  // Their local shape keys stop short of that plane to avoid crossed faces.
+  fitRims(loadA, loadB) {
+    if (!this.rims.length) return;
+    const [a, b] = this.lobes;
+    const A = a.spring.bone, B = b.spring.bone;
+    const centre = (A.position.x + B.position.x) * 0.5;
+    const lift = (A.position.y + B.position.y - a.spring.rest.y - b.spring.rest.y) * 0.5;
+    const front = (A.position.z + B.position.z - a.spring.rest.z - b.spring.rest.z) * 0.5;
+    // Account for the overlap already present in the adjusted resting pose.
+    const natural = Math.max(0, a.radii.x + b.radii.x - (a.spring.base.x - b.spring.base.x));
+    const engagement = MathUtils.smoothstep(this.overlap - 0.8 * natural, 0, 0.015);
+    for (const [i, {bone, rest}] of this.rims.entries()) {
+      const load = i ? loadB : loadA;
+      const other = i ? loadA : loadB;
+      const approach = this.drape * 0.45 + 0.70 * load + 0.26 * other;
+      this.closeWeights[i] = Math.max(engagement, MathUtils.smoothstep(approach, 0.1, 0.84));
+      // Constrain only the normal direction. Each rim follows the vertical
+      // motion and depth of its own side, with limited slip along the fold.
+      const { spring } = this.lobes[i];
+      const delta = spring.bone.position;
+      const slide = clamp(delta.y - spring.rest.y - lift, -0.009, 0.009);
+      const depth = clamp(delta.z - spring.rest.z - front, -0.009, 0.009);
+      bone.position.set(rest.x + centre, rest.y + lift + 0.55 * slide,
+        rest.z + front + 0.45 * depth);
+      bone.updateMatrixWorld(true);
+    }
   }
 
   // Solve in the moving rib cage frame. Both hands can contact either side.
@@ -166,6 +201,7 @@ export class ChestContact {
       bone.updateMatrixWorld(true);
     }
 
+    this.fitRims(loadA, loadB);
     // The same pressure fields span the garment, its trim and the skin.
     this.weights[0] = clamp(a.compression / 0.019, 0, 1);
     this.weights[1] = clamp(b.compression / 0.019, 0, 1);
@@ -174,6 +210,10 @@ export class ChestContact {
       for (let i = 0; i < 3; i++) mesh.morphTargetInfluences[i] = this.weights[i];
       const dict = mesh.morphTargetDictionary;
       if (dict.Drape != null) mesh.morphTargetInfluences[dict.Drape] = this.drape;
+      if (dict.Close_L != null && dict.Close_R != null) {
+        mesh.morphTargetInfluences[dict.Close_L] = this.closeWeights[0];
+        mesh.morphTargetInfluences[dict.Close_R] = this.closeWeights[1];
+      }
       if (dict.Shift_L != null && dict.Shift_R != null) {
         mesh.morphTargetInfluences[dict.Shift_L] = this.shiftWeights[0];
         mesh.morphTargetInfluences[dict.Shift_R] = this.shiftWeights[1];

@@ -61,6 +61,10 @@ npm run dev
 
 选 0.25× 慢放，观察约 2 秒、7 秒和 12 秒时的换边。上臂向内靠近时，受力一侧先向内移动，接触后将一部分位移传给另一侧。约 8 秒时双臂放开，中间的接触线回到原位。两侧同时受压时，形变更多分配到高度和厚度。求解器保持两个椭球代理各自的体积，网格表面的实际体积仍为近似值。
 
+**逐帧查看**　打开 `dist/human-puppet-frame.html` 会暂停在 9.37 秒。也可以在前倾摆动中拖动进度条，聚焦滑块后用左右方向键逐帧查看。按「继续」恢复播放。
+
+**内缘接触**　左右内缘各有独立的蒙皮权重和闭合形变（`Medial_L`、`Medial_R` 和 `Close_L`、`Close_R`）。两边向同一个随受力移动的平面靠拢，各自保留上下和前后位移。默认体型下，可对照 8.00 秒松开与 9.37 秒受压的状态。回归测试每秒采样 60 帧，直接检查蒙皮后两排内缘顶点的横向间距和是否越过接触面。
+
 | 想看什么 | 操作 |
 | --- | --- |
 | 全身步态与落地 | 打开 `human-puppet-motion.html` 或选 VIEW 06，在顶部选择站立待机、原地行走或原地小跳 |
@@ -69,7 +73,7 @@ npm run dev
 | 切换跟拍 | 选「前倾摆动」或 VIEW 08 开启跟拍。选 VIEW 06 或 07 保持当前动作并恢复自由镜头 |
 | 调整遮挡 | 右上角「头部动态马赛克」控制开关、轮廓外扩和横向格数。遮罩在网页渲染时逐帧采样，净屏时也会保留。单独打开 GLB 时不包含遮罩 |
 
-内置角色有 27 根骨骼和 5 个循环动作。皮肤、衣料与包边各自使用独立的 PBR 材质，接缝共享蒙皮权重。衣物与身体连在同一表面。四根局部骨骼根据躯干和骨盆的加速度计算回弹。GLB 内保存默认回弹轨道，网页加载后用实时求解替换。自定义模型可播放自带动作，体型、跟拍和遮罩需要对应的骨骼标记。
+内置角色有 29 根骨骼和 5 个循环动作。皮肤、衣料与包边各自使用独立的 PBR 材质，接缝共享蒙皮权重。衣物与身体连在同一表面。四根局部骨骼根据躯干和骨盆的加速度计算回弹。GLB 内保存默认回弹轨道，网页加载后用实时求解替换。自定义模型可播放自带动作，体型、跟拍和遮罩需要对应的骨骼标记。
 
 ### 织纹和破洞特写
 
@@ -337,6 +341,10 @@ Open `dist/human-puppet-sway.html` or append `?view=7&motion=Sway` to the local 
 
 At 0.25× speed, watch the pressure change sides near 2, 7 and 12 seconds. As one arm comes in, the near side shifts inward and moves its neighbour after contact. Both arms release around 8 seconds and the centre line returns. When both sides are constrained, more of the displacement goes into height and depth. The two ellipsoid proxies preserve their individual volumes. The skinned surface approximates that response.
 
+**Frame inspection**　Open `dist/human-puppet-frame.html` to pause at 9.37 seconds. Drag the Sway timeline to pause, then use the arrow keys while the slider has focus to step one frame at a time. Press 继续 to resume.
+
+**Inner contact**　Each side has its own skin weights and closure target (`Medial_L`, `Medial_R`, `Close_L`, `Close_R`). Both sides approach a moving plane while retaining independent vertical and depth motion. Compare release at 8.00 s with compression at 9.37 s at the default size. A regression test samples the skinned inner ridges at 60 fps and checks that they close, release and stay on their own sides of the plane.
+
 | Goal | Control |
 | --- | --- |
 | Check gait and landing | Open `human-puppet-motion.html` or VIEW 06. Select Idle, Walk or Jump. All clips loop in place. |
@@ -345,7 +353,7 @@ At 0.25× speed, watch the pressure change sides near 2, 7 and 12 seconds. As on
 | Switch cameras | Sway or VIEW 08 starts the follow shot. VIEW 06 and 07 restore manual control while keeping the current clip. |
 | Adjust head masking | Open 头部动态马赛克 in the inspector to adjust coverage and grid width. The browser samples a moving screen-space mosaic even in clean view. A standalone GLB viewer will show the unmasked model. |
 
-The character uses 27 joints and five looping clips. Skin, fabric and piping have separate PBR materials and matching weights along shared seams. The garment forms part of the body surface. Four secondary joints respond to chest and pelvis acceleration. The browser replaces their baked GLB tracks with live simulation. Uploaded models can play their own clips. Shape controls, the follow camera and the mask depend on the bundled rig metadata.
+The character uses 29 joints and five looping clips. Skin, fabric and piping have separate PBR materials and matching weights along shared seams. The garment forms part of the body surface. Four secondary joints respond to chest and pelvis acceleration. The browser replaces their baked GLB tracks with live simulation. Uploaded models can play their own clips. Shape controls, the follow camera and the mask depend on the bundled rig metadata.
 
 ### Knit and tear detail
 

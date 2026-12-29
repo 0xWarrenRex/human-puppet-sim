@@ -20,6 +20,7 @@ export class MotionPlayer {
     if (this.springs.length) {
       // External viewers use baked motion and pressure. Replace only those tracks here.
       const baked = new Set(this.springs.flatMap(s => [s.bone.name + '.position', s.bone.name + '.scale']));
+      for (const rim of this.contact?.rims ?? []) baked.add(rim.bone.name + '.position');
       for (const surface of this.contact?.surfaces ?? []) baked.add(surface.name + '.morphTargetInfluences');
       this.clips = this.clips.map(c => new AnimationClip(c.name, c.duration,
         c.tracks.filter(track => !baked.has(track.name)), c.blendMode));
@@ -84,6 +85,21 @@ export class MotionPlayer {
     const duration = this.clips[this.index].duration;
     this.active.get(this.index).action.time = Math.min(duration - 1e-6, Math.max(0, duration * fraction));
     this.advance(0);
+    this.contact?.fitSurface();
+  }
+
+  // Replay a short lead-in so the spring and pressure history follows the
+  // requested frame, independent of the direction of the scrub.
+  seekSwayFrame(frame) {
+    if (this.index < 0 || this.index !== this.swayIndex || !Number.isFinite(frame)) return;
+    const last = Math.max(0, Math.round(this.clips[this.index].duration * 60) - 1);
+    const end = Math.min(last, Math.max(0, Math.round(frame)));
+    const steps = Math.min(end, 36);
+    this.paused = true;
+    this.fade = 1;
+    this.active.get(this.index).action.time = (end - steps) / 60;
+    this.advance(0);
+    for (let i = 0; i < steps * 2; i++) this.advance(1/120);
     this.contact?.fitSurface();
   }
 

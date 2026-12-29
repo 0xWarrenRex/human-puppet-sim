@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { AnimationClip, Bone, Group, QuaternionKeyframeTrack, VectorKeyframeTrack } from 'three';
+import { AnimationClip, Bone, Group, QuaternionKeyframeTrack, Vector3, VectorKeyframeTrack } from 'three';
 import { MotionPlayer } from '../src/motion.js';
 
 // The bundled GLB uses packed float animation tracks. Exercise the actual clips
@@ -74,7 +74,7 @@ test('baked clips loop and the live solver replaces their spring tracks', () => 
   const player = character('Walk');
   assert.deepEqual(player.clips.map(c => c.name), ['Idle', 'Walk', 'Jump', 'Sway', 'Contact']);
   for (const [i, c] of player.root.animations.entries()) {
-    assert.equal(player.clips[i].tracks.length, c.tracks.length - (['Sway', 'Contact'].includes(c.name) ? 9 : 4));
+    assert.equal(player.clips[i].tracks.length, c.tracks.length - (['Sway', 'Contact'].includes(c.name) ? 11 : 6));
     for (const track of c.tracks) {
       const n = track.getValueSize();
       const array = track.values;
@@ -162,7 +162,7 @@ test('hand contact can be one-sided, bilateral and fully released', () => {
     }
     if (i === 240) {
       assert.ok(c.weights.every(w => w > 0.65));
-      for (const mesh of c.surfaces) assert.deepEqual(mesh.morphTargetInfluences, [...c.weights, ...c.armWeights, ...c.shiftWeights, c.drape]);
+      for (const mesh of c.surfaces) assert.deepEqual(mesh.morphTargetInfluences, [...c.weights, ...c.armWeights, ...c.closeWeights, c.drape]);
       const [a, b] = c.lobes.map(l => l.spring.bone);
       assert.ok(a.scale.x < 1 && b.scale.x < 1);
       assert.ok(a.position.x > 0 && b.position.x < 0);
@@ -259,7 +259,7 @@ test('Sway compresses the outer garment without palm contact and releases on ret
       assert.ok(load >= 0 && load <= 1);
       peak[i] = Math.max(peak[i], load);
     }
-    for (const mesh of c.surfaces) assert.deepEqual(mesh.morphTargetInfluences.slice(3), [...c.armWeights, ...c.shiftWeights, c.drape]);
+    for (const mesh of c.surfaces) assert.deepEqual(mesh.morphTargetInfluences.slice(3), [...c.armWeights, ...c.closeWeights, c.drape]);
   }
   assert.ok(peak.every(load => load > 0.4));
   m.paused = true;
@@ -323,5 +323,73 @@ test('shape changes preserve each proxy volume during two-sided contact', () => 
       assert.ok(Math.abs(x*y*z - volume) < 1e-6);
     }
   }
+  m.dispose();
+});
+
+test('inner surfaces close in Sway, remain independently weighted and reopen', async () => {
+  // Load the real sparse morph targets and skin matrices without browser image decoders.
+  const { GLTFLoader } = await import('three/addons/loaders/GLTFLoader.js');
+  const json = structuredClone(asset);
+  delete json.images;
+  delete json.textures;
+  delete json.materials;
+  for (const mesh of json.meshes) for (const part of mesh.primitives) delete part.material;
+  const data = Uint8Array.from(file);
+  data.fill(32, 20, 20 + length);
+  data.set(new TextEncoder().encode(JSON.stringify(json)), 20);
+  const { scene, animations } = await new GLTFLoader().parseAsync(data.buffer, '');
+  scene.animations = animations;
+  const player = new MotionPlayer(scene, 'Sway');
+  const contact = player.contact;
+  const p = new Vector3();
+  const probes = [];
+  const skin = scene.getObjectByName('Body_Skin');
+  const { position, skinIndex, skinWeight } = skin.geometry.attributes;
+  for (let i = 0; i < position.count; i++) {
+    p.fromBufferAttribute(position, i);
+    const side = Math.sign(p.x);
+    if (p.y < 1.22 || p.y > 1.254 || p.z < 0.063 || Math.abs(p.x) > 0.050) continue;
+    for (let j = 0; j < 4; j++) {
+      if (!skinWeight.getComponent(i, j)) continue;
+      const name = skin.skeleton.bones[skinIndex.getComponent(i, j)].name;
+      if (side && /^(Medial|Bust)_/.test(name)) assert.ok(name.endsWith(side > 0 ? '_L' : '_R'));
+    }
+    // Probe the two inner ridges at their bind coordinates, 14.85 mm from centre.
+    if (Math.abs(Math.abs(p.x) - 0.01485) < 1e-6) probes.push({i, side});
+  }
+  for (const sign of [1, -1]) assert.ok(probes.filter(v => v.side === sign).length > 5);
+  const offsets = () => {
+    const mid = contact.rims[0].bone.position.x;
+    return probes.map(({i, side}) => {
+      skin.getVertexPosition(i, p).applyMatrix4(skin.matrixWorld).applyMatrix4(contact.inverse);
+      return (p.x - mid) * side;
+    });
+  };
+  for (let frame = 0; frame < 960; frame++) {
+    const distances = offsets();
+    assert.ok(Math.min(...distances) > 0, 'a ridge passed the contact plane');
+    if (frame === 480) assert.ok(Math.min(...distances) > 0.013);
+    if (frame === 562) assert.ok(Math.max(...distances) < 0.0002);
+    player.update(1/60);
+  }
+  player.dispose();
+});
+
+test('Sway frame selection restores contact history and supports single-frame stepping', () => {
+  const m = character('Idle');
+  m.select(m.swayIndex);
+  const pose = () => m.contact.rims.map(({bone}) => bone.matrixWorld.toArray());
+  m.seekSwayFrame(562);
+  const first = pose();
+  assert.deepEqual(m.contact.closeWeights, [1, 1]);
+  assert.equal(m.paused, true);
+  m.seekSwayFrame(480);
+  assert.deepEqual(m.contact.closeWeights, [0, 0]);
+  m.seekSwayFrame(563);
+  assert.notDeepEqual(first, pose());
+  m.seekSwayFrame(562);
+  assert.deepEqual(first, pose());
+  m.seekSwayFrame(0);
+  assert.equal(m.active.get(m.index).action.time, 0);
   m.dispose();
 });
