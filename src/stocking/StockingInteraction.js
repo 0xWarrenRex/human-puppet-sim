@@ -81,6 +81,7 @@ export class StockingInteraction {
 
     if (this.mode === 'liquid') {
       if (!pk.covered || !this.sys.liquid.add(pk.bind,pk.side)) return;
+      if(this.sys.liquid.options.type==='jade') this.sys.liquid.aim(pk);
       this.state = { kind:'liquid', last:pk, timer:0.22 };
     } else if (this.mode === 'pull') {
       if (!pk.covered) return;
@@ -207,6 +208,11 @@ export class StockingInteraction {
       this.sys.cloth?.setGrabTarget(d);
     } else if (s.kind === 'liquid') {
       const pk = this._pick(e);
+      if(this.sys.liquid.options.type==='jade') {
+        s.last=pk?.covered ? pk : null;
+        this.sys.liquid.aim(s.last);
+        return;
+      }
       if (!pk?.covered) { s.last=null; return; }
       if (!s.last || pk.bind.distanceTo(s.last.bind)>0.026*this._L) {
         this.sys.liquid.add(pk.bind,pk.side);
@@ -242,6 +248,7 @@ export class StockingInteraction {
       }
       this.sys.cloth?.releaseGrab(0);
     }
+    if (this.state.kind === 'liquid') this.sys.liquid.aim(null);
     if (this.state.kind === 'press') {
       this.pressTarget = 0;
     }
@@ -259,7 +266,7 @@ export class StockingInteraction {
     this._syncClothParams();
 
     const state = this.state;
-    if (state?.kind === 'liquid' && state.last && (state.timer-=dt)<=0) {
+    if (state?.kind === 'liquid' && this.sys.liquid.options.type!=='jade' && state.last && (state.timer-=dt)<=0) {
       this.sys.liquid.add(state.last.bind,state.last.side);
       state.timer=1/this.sys.liquid.options.rate;
     }

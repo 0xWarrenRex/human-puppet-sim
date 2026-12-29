@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { LiquidSurface, arcDelta, coordinates } from './LiquidSurface.js';
-import { Beads, WetFilm, MAX_DROPS } from './LiquidRender.js';
+import { DyeFilm, DYE_STEP } from './DyeFilm.js';
+import { Beads, WetFilm, PourJet, MAX_DROPS } from './LiquidRender.js';
 
 const vec = () => new THREE.Vector3();
 const clamp = THREE.MathUtils.clamp;
@@ -11,7 +12,7 @@ const RADIUS = [0.00265, 0.00245, 0.00305];
 const PIN = 0.68;
 const MOBILITY = [1, 0.8, 0.72];
 const FILM = [160, 154, 148];
-export const LIQUID_TYPES = ['water','red','milk'];
+export const LIQUID_TYPES = ['water','red','milk','jade'];
 
 // Surface flow in units of leg length. Each bead has a world-space centre
 // and a material coordinate. The film remains in the knit after it moves.
@@ -19,38 +20,102 @@ export class StockingLiquid {
   constructor(system) {
     this.sys = system;
     this.drops = [];
-    this.options = { type:'water', size:1, speed:1, viscosity:50, lifetime:16, rate:5, auto:false };
+    this.options = { type:'water', size:1, speed:1, viscosity:50, absorption:50, lifetime:16, rate:5, auto:false };
     this.source = { side:1, u:0.25 };
+    this.pourTime=this.dyeDebt=0;
     this.debt=0;
     this.timer=0;
     this.serial=0;
     this.wasPulled=false;
     this.length=1;
-    this.uniforms = { uWetMap:{value:null}, uWet:{value:0}, uWetMinY:{value:system.info.minY} };
+    this.uniforms = { uDyeMap:{value:null}, uDye:{value:0}, uWetMap:{value:null}, uWet:{value:0}, uWetMinY:{value:system.info.minY} };
   }
 
-  _prepare() {
+  _prepareSurface() {
     const s=this.sys;
     if (this.surface?.geo!==s.mesh.geometry) this.surface=new LiquidSurface(s);
-    if (!this.film) {
-      this.film=new WetFilm();
-      this.uniforms.uWetMap.value=this.film.map;
-      this.beads=new Beads(s);
-    }
     s.mesh.updateWorldMatrix(true,false);
     this.length=s.info.legLen*s.mesh.matrixWorld.getMaxScaleOnAxis();
   }
 
+  _prepare() {
+    this._prepareSurface();
+    if (!this.film) {
+      this.film=new WetFilm();
+      this.uniforms.uWetMap.value=this.film.map;
+      this.beads=new Beads(this.sys);
+    }
+  }
+
   add(point,side,type=this.options.type,scale=1) {
+    if (!Number.isFinite(scale) || scale<=0) return null;
     const {u,h}=coordinates(this.sys.info,point,side);
+    if(type==='jade') {
+      const hit=this._contact({u,h,side});
+      if(!hit) return null;
+      this.dye.stamp(hit,0.016*clamp(this.options.size*scale,0.32,2.4),1.6);
+      this.source={u,side};
+      return hit;
+    }
     const d=this._spawn(u,h,side,type,scale);
     if (d) this.source={u,side};
     return d;
   }
 
+  _prepareDye() {
+    if(!this.dye) {
+      this.dye=new DyeFilm();
+      this.jet=new PourJet(this.sys);
+      this.uniforms.uDyeMap.value=this.dye.map;
+      this.hit={pos:vec(),normal:vec(),bind:vec(),du:vec(),dh:vec()};
+    }
+  }
+
+  _contact(target) {
+    this._prepareSurface();
+    this._prepareDye();
+    const d=Object.assign(this.hit,target);
+    if(!this.surface.sample(d) || d.bind.y>this.sys.getCutY() || this.sys.isInHole(d.bind,d.side)) return null;
+    d.circ=clamp(d.du.length()/this.length,0.18,0.9);
+    return d;
+  }
+
+  aim(pick) {
+    this.target=pick ? {...coordinates(this.sys.info,pick.bind,pick.side),side:pick.side} : null;
+    if(this.target) this.source={u:this.target.u,side:pick.side};
+  }
+
+  _updateDye(dt,drag) {
+    const {options:o,sys}=this;
+    const pouring=o.type==='jade' && (o.auto || this.target);
+    if(!pouring && !this.dye?.active && !this.jet?.mesh.visible) return;
+    this._prepareDye();
+    if(!pouring) this.jet.mesh.visible=false;
+    this.dyeDebt+=dt;
+    if(this.dyeDebt+1e-9<DYE_STEP) return;
+    this.dye.updateMask(sys);
+    let hit=null;
+    while(this.dyeDebt+1e-9>=DYE_STEP) {
+      this.dyeDebt-=DYE_STEP;
+      if(pouring && this.target) hit=this._contact(this.target);
+      else if(pouring) {
+        const {info}=sys;
+        this.pourTime+=DYE_STEP;
+        const t=this.pourTime;
+        const h=Math.min(0.72,(sys.getCutY()-info.minY)/info.legLen-0.085);
+        const sweep=0.008+0.057*Math.max(0,Math.sin((t-2.1)*1.35));
+        hit=this._contact({h:h+0.007*Math.sin(3*t),side:this.source.side,
+          u:this.source.u+sweep*Math.sin(3.25*t)});
+      }
+      this.dye.advance(o,hit,drag);
+    }
+    this.jet.draw(hit,this.length,o.size);
+    this.uniforms.uDye.value=this.dye.active ? 1 : 0;
+  }
+
   _spawn(u,h,side,type,scale) {
     const kind=LIQUID_TYPES.indexOf(type);
-    if (kind<0 || h>=1 || h<=0 || !Number.isFinite(u+h+scale) || this.drops.length>=MAX_DROPS) return null;
+    if (kind<0 || kind>=RADIUS.length || h>=1 || h<=0 || !Number.isFinite(u+h+scale) || this.drops.length>=MAX_DROPS) return null;
     this._prepare();
     const seed=++this.serial*2.39996;
     const base=RADIUS[kind];
@@ -132,10 +197,11 @@ export class StockingLiquid {
       d.circ+=(clamp(2*Math.PI*contour/s.info.legLen,0.18,0.9)-d.circ)*dt*14;
       const width=d.r*(d.kind===0 ? 0.65 : 0.46)*(0.93+0.15*Math.sin(104*h+d.seed)+0.08*Math.cos(224*h-track));
       const flow=clamp(d.speed*drag*9,0,1);
-      const deposit=FILM[d.kind]*(0.45+0.55*flow)*(1+0.35*thickness);
-      this.film.stroke(d,u,h,width*(1+0.15*thickness),Math.min(255,deposit+d.runoff));
+      const uptake=clamp(this.options.absorption/50,0,2);
+      const deposit=uptake*FILM[d.kind]*(0.45+0.55*flow)*(1+0.35*thickness);
+      this.film.stroke(d,u,h,width*(1+0.15*thickness),Math.min(255,deposit+uptake*d.runoff));
       d.runoff*=Math.exp(-dist*40);
-      d.r-=dist*d.base*(d.kind===0 ? 0.63 : 0.39);
+      d.r-=dist*uptake*d.base*(d.kind===0 ? 0.63 : 0.39);
     }
     d.r-=dt*d.base*0.012;
     return d.r>d.base*0.24 && d.age<35;
@@ -169,13 +235,15 @@ export class StockingLiquid {
   }
 
   update(dt) {
-    if (!this.options.auto && !this.drops.length && !this.film?.active.size && !this.film?.contacts.length) return;
-    this._prepare();
     dt=clamp(dt,0,0.1);
     // Relative viscosity: the midpoint preserves the original material response.
     // Viscous drag acts only in contact, never on the free-flight gravity step.
     const thickness=clamp((this.options.viscosity-50)/50,-1,1);
     const drag=2**(thickness*(thickness>0 ? 2 : 1));
+    const rain=this.options.auto && this.options.type!=='jade';
+    this._updateDye(dt,drag);
+    if (!rain && !this.drops.length && !this.film?.active.size && !this.film?.contacts.length) return;
+    this._prepare();
     // The film moves with the knit. When a stretched patch snaps back,
     // loose beads on the lifted section keep their momentum.
     if (this.wasPulled && !this.sys.cloth.grab) {
@@ -193,7 +261,7 @@ export class StockingLiquid {
     this.debt+=dt;
     while (this.debt+1e-10>=STEP) {
       this.debt-=STEP;
-      if (this.options.auto && (this.timer-=STEP)<=0) {
+      if (rain && (this.timer-=STEP)<=0) {
         this._rain();
         this.timer=1/this.options.rate;
       }
@@ -236,6 +304,11 @@ export class StockingLiquid {
     this.debt=this.timer=0;
     this.wasPulled=false;
     this.options.auto=false;
+    this.target=null;
+    this.pourTime=this.dyeDebt=0;
+    this.dye?.clear();
+    this.uniforms.uDye.value=0;
+    if(this.jet) this.jet.mesh.visible=false;
     this.uniforms.uWet.value=0;
     this.film?.clear();
     if (this.beads) this.beads.mesh.count=0;
@@ -245,6 +318,10 @@ export class StockingLiquid {
     this.clear();
     this.film?.map.dispose();
     this.beads?.dispose();
+    this.dye?.map.dispose();
+    this.jet?.dispose();
+    this.jet=this.dye=null;
+    this.uniforms.uDyeMap.value=null;
     this.surface=this.film=this.beads=null;
     this.uniforms.uWetMap.value=null;
   }

@@ -239,7 +239,8 @@ uniform float uPullActive;
 
 // Tears / ladders
 uniform sampler2D uHoleTex;
-uniform sampler2D uWetMap;
+uniform sampler2D uWetMap, uDyeMap;
+uniform float uSatin, uDye;
 uniform float uWet, uWetMinY;
 uniform int   uHoleCount;
 uniform float uTime;
@@ -645,6 +646,7 @@ void main() {
   vec3 T = normalize(cross(upAxis, N) + vec3(1e-5)); // circumferential (weft direction)
   vec3 B = normalize(cross(N, T));                   // longitudinal (wale direction)
 
+  vec3 smoothN = N;
   // Sample hardware-mipmapped knit weave map (seamless 360° via dual branch blend!)
   float tilesU = max(8.0, floor(uWeaveTiling + 0.5));
   float tilesV = tilesU * (1.0 / max(circ, 0.05));
@@ -1182,6 +1184,18 @@ void main() {
   vec3 pearlTint = uSheenColor * (amb * 0.35 + uKeyColor * (0.22 + 0.62 * d1));
   spec += pearlTint * (pearlEdge + pearlPull + uPearlStrength * 0.12 * pow(1.0 - nv, 2.2) * d1) * pearlGrain * bandMatte;
 
+  // Soft shoulder and a narrow longitudinal reflection. The individual
+  // loops modulate the core without breaking up the whole softbox.
+  if (uSatin > 0.0) {
+    vec3 H = normalize(L1 + V);
+    float tx = dot(T,H) + wN.x * 0.052 + (grain-0.5)*0.035;
+    float by = dot(B,H);
+    float lobe = exp(-tx*tx*104.0) + 0.32*exp(-tx*tx*19.0);
+    float thread = (0.48+0.90*yarnH)*(0.48+1.04*grain);
+    spec += uSatin * mix(vec3(1.0),uSheenColor,0.38) * thread * bandMatte
+          * lobe * exp(-by*by*4.2) * d1 * smoothstep(0.0,0.4,nv);
+  }
+
   // ---------------- LOD-locked pinpoint micro-glints (珠光闪点!) ----------------
   if (uPearlGlintStrength > 0.001 && uPearlGlintDensity > 0.001) {
     float gTiles = max(8.0, floor(uPearlGrainScale * 0.04) * 8.0);
@@ -1244,6 +1258,39 @@ void main() {
       col = mix(col,vec3(0.55,0.54,0.50),film.b*0.39*fiber);
       alpha += (1.0-alpha)*min(1.0,0.24*wet+0.61*film.g+0.42*film.b);
       spec += wet*sheen*vec3(0.69,0.84,0.99)*max(0.0,1.0-0.95*film.g-0.53*film.b);
+    }
+  }
+
+  if (uDye > 0.5) {
+    vec2 texel = 1.0 / vec2(textureSize(uDyeMap,0));
+    float h = clamp((p.y-uWetMinY)/uLegLen,4.0*texel.y,1.0-4.0*texel.y);
+    vec2 uv = vec2(u1,0.5*h+(side>0.0 ? 0.5 : 0.0));
+    uv += texel * (0.22*wN + 0.18*(grain-0.5));
+    vec2 amount = texture2D(uDyeMap,uv).rg;
+    if (amount.x+amount.y > 0.002) {
+      float cloth = holeCut * patAlpha;
+      float stain = (1.0-exp(-7.5*amount.y)) * cloth;
+      float pool = smoothstep(0.008,0.54,amount.x) * cloth;
+      float fiber = 0.62+0.48*yarnH+0.3*grain;
+      vec3 emerald = vec3(0.001,0.109,0.044)*fiber*(0.42+0.58*d1);
+      col = mix(col,emerald,stain);
+      spec *= (1.0-0.85*stain)*(1.0-pool);
+      alpha += (1.0-alpha)*stain*0.98;
+      if (pool>0.0) {
+        // Circumferential u increases opposite T. Only the moving surface
+        // refracts light. Absorbed dye keeps the knit normal and highlights.
+        vec2 dx=vec2(texel.x,0.0), dy=vec2(0.0,texel.y);
+        float gx=texture2D(uDyeMap,uv+dx).r-texture2D(uDyeMap,uv-dx).r;
+        float gy=texture2D(uDyeMap,uv+dy).r-texture2D(uDyeMap,uv-dy).r;
+        vec3 filmN=normalize(mix(N,smoothN,0.92)+1.24*(T*gx-B*gy));
+        vec3 refl=reflect(-V,filmN);
+        float strip=exp(-135.0*pow(abs(refl.x-0.46),2.0)-4.0*refl.y*refl.y);
+        float sparkle=pow(max(0.0,dot(refl,L1)),110.0);
+        float edge=pow(1.0-clamp(dot(filmN,V),0.0,1.0),3.5);
+        col=mix(col,emerald*(1.02-0.91*amount.x),pool);
+        spec+=pool*vec3(0.77,0.96,0.93)*(0.43*strip+0.95*sparkle+0.22*edge);
+        alpha+=(1.0-alpha)*pool;
+      }
     }
   }
 

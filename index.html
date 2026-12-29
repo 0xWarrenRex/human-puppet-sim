@@ -267,23 +267,31 @@
       background: transparent; color: #d3e3ec; padding: 6px 10px; cursor: pointer;
       font: 600 12px system-ui,sans-serif; border: 1px solid transparent; border-radius: 6px;
     }
-    #viscosityControl {
+    #viscosityControl, #absorptionControl {
       display: flex; gap: 8px; align-items: center; padding: 0 10px;
       font: 600 12px system-ui, sans-serif; color: #d3e3ec;
       border-inline: 1px solid #7897aa42;
     }
-    #viscosity { width: 100px; margin: 0; accent-color: #87cde9; cursor: pointer; }
-    #viscosityValue { width: 35px; text-align: right; font-variant-numeric: tabular-nums; color: #a4daf0; }
-    @media (max-width: 1120px) {
+    #viscosity, #absorption { width: 100px; margin: 0; accent-color: #87cde9; cursor: pointer; }
+    #viscosityValue, #absorptionValue { width: 35px; text-align: right; font-variant-numeric: tabular-nums; color: #a4daf0; }
+    @media (max-width: 1430px) {
       body.liquid-tools { --liquid-space: 76px; }
       body.liquid-tools #views { bottom: var(--liquid-space); }
       body.liquid-tools .lil-gui.root { max-height: calc(100% - var(--liquid-space)); }
     }
-    @media (max-width: 600px) {
-      #viscosityControl { order: 1; flex-basis: 100%; border: 0; min-height: 32px; }
-      #viscosity { flex: 1; }
+    @media (max-width: 865px) {
+      #viscosityControl, #absorptionControl { order: 1; flex: 1 1 44%; border: 0; min-height: 32px; }
+      #viscosity, #absorption { flex: 1; min-width: 42px; width: 50px; }
+      #liquidBar { width: min(96vw, 480px); }
       body.liquid-tools { --liquid-space: 108px; }
     }
+    @media (max-width: 460px) {
+      #liquidBar { gap: 2px; }
+      #liquidBar button { font-size: 11px; gap: 3px; padding-inline: 4px; }
+      #absorptionControl, #viscosityControl { gap: 4px; padding: 0 3px; }
+      body.liquid-tools { --liquid-space: 134px; }
+    }
+    #liquidBar [data-fluid="jade"] { --tint: #21cb8b; }
     #liquidBar button:hover { background: #263d4c; }
     #liquidBar [aria-pressed="true"] { background: #274e64; border-color: #78b5d5; color: white; }
     #liquidBar [data-fluid]::before {
@@ -356,7 +364,7 @@
     <b>Shift + 拖动</b>　向镜头提拉，观察正面抽丝<br />
     <b>100 款样式库</b>：点击上方 <code>✦ 100款样式库</code> 或按 <code>G</code> 浏览 · <code>[ / ]</code> 切换款式<br />
     <b>上传模型</b>：点击 <code>⬆ 上传模型</code> 或直接拖入 <code>.glb / .vrm / .fbx / .obj</code><br />
-    <b>滴液</b>　按 <code>4</code> 点选布面 · <code>L</code> 上方滴落 · <code>C</code> 清空液体<br />
+    <b>滴液</b>　按 <code>4</code> 点选布面 · <code>L</code> 持续滴落 / 浇注 · <code>C</code> 清空液体<br />
     快捷键：<code>1/2/3</code> 模式 · <code>R</code> 清除破洞 · <code>W</code> 线框 · <code>H</code> 隐藏说明 · <code>F</code> 净屏
   </div>
 
@@ -364,10 +372,16 @@
     <button data-fluid="water" aria-pressed="true">清水</button>
     <button data-fluid="red" aria-pressed="false">深红</button>
     <button data-fluid="milk" aria-pressed="false">乳白</button>
+    <button data-fluid="jade" aria-pressed="false" title="按住浇注，拖动改变落点">翡翠墨</button>
     <div id="viscosityControl" title="向左更稀，向右更稠。50% 为默认值">
       <label for="viscosity">粘稠度</label>
       <input id="viscosity" type="range" min="0" max="100" step="1" value="50" />
       <output id="viscosityValue" for="viscosity">50%</output>
+    </div>
+    <div id="absorptionControl" title="吸收越强，液体越快浸入纱线">
+      <label for="absorption">吸收</label>
+      <input id="absorption" type="range" min="0" max="100" step="1" value="50" />
+      <output id="absorptionValue" for="absorption">50%</output>
     </div>
     <button id="rain" aria-pressed="false" title="从上方持续滴落 (L)">上方滴落</button>
     <button id="dry" title="清除水珠和湿痕，停止滴落 (C)">清空</button>

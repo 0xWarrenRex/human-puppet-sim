@@ -432,6 +432,7 @@ export class StockingSystem {
       uStretchLighten: { value: 0.03 },
       uReinforce: { value: 0.80 },
       uKneeWrinkle: { value: 0 },
+      uSatin: { value: 0.1 },
       uAnkleWrinkle: { value: 0.85 },
 
       uWeaveMap: { value: this.weaveTex },
@@ -647,6 +648,7 @@ varying float vStkIsLeg;`
     const baseColor = p.color || '#090708';
     const clean = {
       kneeWrinkle: 0,
+      satin: 0.1,
       patternType: 0,
       patternScale: 18,
       patternStrength: 0.6,
@@ -683,6 +685,7 @@ varying float vStkIsLeg;`
       stretchLighten: 'uStretchLighten',
       reinforce: 'uReinforce',
       kneeWrinkle: 'uKneeWrinkle',
+      satin: 'uSatin',
       ankleWrinkle: 'uAnkleWrinkle',
       weaveTiling: 'uWeaveTiling',
       weaveNormalStr: 'uWeaveNormalStr',

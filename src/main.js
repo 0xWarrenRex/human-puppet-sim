@@ -11,6 +11,7 @@ import { StockingSystem, StockingInteraction, STOCKING_PRESETS, STOCKING_TYPES, 
 import { stockingVertex, cutPars } from './stocking/shaders.js';
 import { createStyleBrowser } from './styleBrowser.js';
 
+import { LIQUID_TYPES } from './stocking/StockingLiquid.js';
 import { version } from '../package.json';
 
 const appTitle = `${document.title} · v${version}`;
@@ -599,21 +600,22 @@ function updateStats() {
 
 // ------------------------------------------------------------------ GUI
 const liquidBar = document.getElementById('liquidBar');
-const viscosity = document.getElementById('viscosity');
-const viscosityValue = document.getElementById('viscosityValue');
-let viscosityControl;
-
-function syncViscosity() {
-  const value = stockings.liquid.options.viscosity;
-  viscosity.value = value;
-  viscosityValue.value = value + '%';
+const sliders = {};
+function syncSliders() {
+  for(const [key,{input,output}] of Object.entries(sliders)) {
+    input.value=stockings.liquid.options[key];
+    output.value=input.value+'%';
+  }
 }
-
-viscosity.addEventListener('input', () => {
-  stockings.liquid.options.viscosity = viscosity.valueAsNumber;
-  viscosityControl.updateDisplay();
-  syncViscosity();
-});
+for(const key of ['viscosity','absorption']) {
+  const input=document.getElementById(key);
+  sliders[key]={input,output:document.getElementById(key+'Value')};
+  input.addEventListener('input',()=>{
+    stockings.liquid.options[key]=input.valueAsNumber;
+    sliders[key].control.updateDisplay();
+    syncSliders();
+  });
+}
 
 const topbar = document.getElementById('topbar');
 new ResizeObserver(() => {
@@ -625,11 +627,14 @@ function syncLiquidBar() {
   const show = interaction.mode === 'liquid' || o.auto;
   document.body.classList.toggle('liquid-tools',show);
   liquidBar.hidden = !show;
-  syncViscosity();
+  syncSliders();
   for (const b of liquidBar.querySelectorAll('[data-fluid]')) {
     b.setAttribute('aria-pressed',String(o.type===b.dataset.fluid));
   }
-  document.getElementById('rain').setAttribute('aria-pressed',String(o.auto));
+  const rain=document.getElementById('rain');
+  rain.textContent=o.type==='jade' ? '持续浇注' : '上方滴落';
+  rain.title=rain.textContent+' (L)';
+  rain.setAttribute('aria-pressed',String(o.auto));
 }
 
 function toggleRain() {
@@ -647,6 +652,7 @@ function dry() {
 }
 
 liquidBar.querySelectorAll('[data-fluid]').forEach(b=>b.addEventListener('click',()=>{
+  if (interaction.state?.kind==='liquid') interaction._onUp();
   stockings.liquid.options.type=b.dataset.fluid;
   syncLiquidBar();
 }));
@@ -806,6 +812,7 @@ function buildGUI() {
 
   // 3. Pearl & Glints
   const g2 = gui.addFolder('珠光与闪点');
+  g2.add(st, 'satin', 0, 1.2, 0.01).name('纵向丝光').onChange(set('satin'));
   g2.add(st, 'pearlStrength', 0, 1.5, 0.01).name('珠光强度').onChange(set('pearlStrength'));
   g2.add(st, 'pearlGrainScale', 180, 1000, 1).name('珠光颗粒度').onChange(set('pearlGrainScale'));
   g2.add(st, 'pearlEdgeStrength', 0, 0.8, 0.01).name('边缘珠光').onChange(set('pearlEdgeStrength'));
@@ -832,10 +839,11 @@ function buildGUI() {
   const P = interaction.params;
   const fluid = gui.addFolder('液滴与湿痕');
   const o = stockings.liquid.options;
-  viscosityControl = fluid.add(o,'viscosity',0,100,1).name('粘稠度 (%)').onChange(syncViscosity);
+  sliders.viscosity.control = fluid.add(o,'viscosity',0,100,1).name('粘稠度 (%)').onChange(syncSliders);
+  sliders.absorption.control = fluid.add(o,'absorption',0,100,1).name('吸收 (%)').onChange(syncSliders);
   fluid.add(o,'size',0.45,2.0,0.05).name('新液滴大小');
   fluid.add(o,'speed',0.2,2.5,0.05).name('流动速度');
-  fluid.add(o,'rate',1,15,1).name('每秒滴数');
+  fluid.add(o,'rate',1,15,1).name('每秒滴数 / 浇注量');
   fluid.add(o,'lifetime',3,45,1).name('湿痕消退时间 (秒)');
   fluid.add({dry},'dry').name('清空液体 (C)');
   fluid.close();
@@ -928,7 +936,7 @@ addEventListener('keydown', (e) => {
     styleBrowser.setOpen(false);
     return;
   }
-  if (e.target !== viscosity && e.target && ['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName)) return;
+  if (e.target && !liquidBar.contains(e.target) && ['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName)) return;
   if (e.key === '1') setInteractionMode('pull');
   if (e.key === '2') setInteractionMode('tear');
   if (e.key === '3') setInteractionMode('press');
@@ -1021,7 +1029,7 @@ function runTest(kind) {
 loadModelFromUrl(DEFAULT_MODEL_URL, '默认模型', false, 'glb').then((ok) => {
   if (ok) {
     setView(+(qs.get('view') || 0), true);
-    if (['water','red','milk'].includes(qs.get('liquid'))) {
+    if (LIQUID_TYPES.includes(qs.get('liquid'))) {
       stockings.liquid.options.type=qs.get('liquid');
       stockings.liquid.options.auto=qs.get('rain')==='1';
       setInteractionMode('liquid');

@@ -212,3 +212,56 @@ export class Beads {
     this.mesh.dispose();
   }
 }
+
+// A short falling filament. Keep the contact end on the deformed triangle
+// and the upper end outside the stocking, including on the back of the leg.
+export class PourJet {
+  constructor(system) {
+    const curve=new THREE.QuadraticBezierCurve3(new THREE.Vector3(),
+      new THREE.Vector3(0.035,0.093,0.050),new THREE.Vector3(0.16,0.19,0.21));
+    const segments=24, sides=12;
+    const geometry=new THREE.TubeGeometry(curve,segments,0.0021,sides,false);
+    this.offsets=geometry.attributes.position.array.slice();
+    this.centers=geometry.attributes.position.clone();
+    for(let i=0;i<this.centers.count;i++) {
+      const p=curve.getPointAt(Math.floor(i/(sides+1))/segments);
+      this.centers.setXYZ(i,p.x,p.y,p.z);
+      this.offsets[3*i]-=p.x;
+      this.offsets[3*i+1]-=p.y;
+      this.offsets[3*i+2]-=p.z;
+    }
+    const material=new THREE.MeshPhysicalMaterial({color:0x023523,roughness:0.16,
+      clearcoat:1,clearcoatRoughness:0.09,transparent:true,depthWrite:false});
+    this.mesh=new THREE.Mesh(geometry,material);
+    this.mesh.matrixAutoUpdate=false;
+    this.mesh.renderOrder=6;
+    this.mesh.visible=false;
+    system.mesh.add(this.mesh);
+    this.local=new THREE.Matrix4();
+    this.scale=new THREE.Vector3();
+  }
+
+  draw(hit,length,size) {
+    const mesh=this.mesh;
+    mesh.visible=!!hit;
+    if(!hit) return;
+    if(size!==this.size) {
+      const pos=mesh.geometry.attributes.position;
+      for(let i=0;i<pos.array.length;i++) pos.array[i]=this.centers.array[i]+size*this.offsets[i];
+      pos.needsUpdate=true;
+      this.size=size;
+    }
+    const angle=Math.atan2(hit.normal.x,hit.normal.z);
+    this.local.makeRotationY(angle);
+    this.local.scale(this.scale.setScalar(length));
+    this.local.setPosition(hit.pos);
+    mesh.matrix.copy(mesh.parent.matrixWorld).invert().multiply(this.local);
+    mesh.matrixWorldNeedsUpdate=true;
+  }
+
+  dispose() {
+    this.mesh.removeFromParent();
+    this.mesh.geometry.dispose();
+    this.mesh.material.dispose();
+  }
+}

@@ -6,6 +6,10 @@ Real-time hosiery for Three.js. Explore 100 procedural styles, follow drops acro
 
 **[液体演示](#液滴与湿痕) · [Liquid flow](#liquid-flow) · [中文说明](#中文说明) · [English](#english) · [插件集成](#插件集成示例) · [Plugin usage](#plugin-usage)**
 
+| 纵向丝光 · Satin sheen | 浇注分流 · Rivulets | 吸收与破口 · Stained knit |
+| :---: | :---: | :---: |
+| ![白丝近景](docs/images/satin.jpg) | ![翡翠墨沿针列分流](docs/images/jade.jpg) | ![染色布面撕开后的近景](docs/images/ink-tear.jpg) |
+
 | 黑丝侧拉 · Pull | 白丝透光 · Sheer knit | 膝后静态 · At rest |
 | :---: | :---: | :---: |
 | ![黑丝在大腿外侧拉伸](docs/images/peel.jpg) | ![白丝拉起后透光](docs/images/white-pull.jpg) | ![膝后默认关闭附加褶皱](docs/images/knee.jpg) |
@@ -27,13 +31,27 @@ npm run dev
 
 | 任务 | 命令 | 结果 |
 | --- | --- | --- |
-| 离线体验 | `npm run portable` | 双击 `dist/stocking-sim.html` 打开常规版，或用 `dist/stocking-liquid.html` 直接观看清水滴落。两者均内嵌模型和解码器 |
+| 离线体验 | `npm run portable` | 打开 `dist/stocking-ink.html` 看白丝浇墨，`dist/stocking-liquid.html` 看清水滴落，`dist/stocking-sim.html` 进入常规版。三个文件都可独立运行 |
 | 部署网站 | `npm run build` | 将整个 `dist/` 放到静态服务器，或用 `npm run preview` 在本地预览 |
 | 回归测试 | `npm test` | 验证布面碰撞、撕裂与回弹、预设、液滴汇合、湿痕和脱落 |
 
 离线文件更新后，请重新打开或刷新已有页面。右上角显示当前版本号。若看不到界面，按 `F` 退出净屏。
 
 ### 液滴与湿痕
+
+**白丝浇墨**　打开离线版 `stocking-ink.html` 或在本地演示页地址后加 `?preset=white&liquid=jade&rain=1&view=1`。按 `L` 停浇，观察深色亮面逐渐流走，留下能透出织纹的绿色湿痕。按 `C` 清空，选「翡翠墨」后按住布面定点浇注，横向拖动可铺开多股细流。按 `2` 在湿痕上撕开，破口中心会排掉染液。
+
+**丝光**　选 `#06` 经典丝光白丝，在空白处拖动旋转镜头，观察沿腿部移动的柔亮光带。展开「珠光与闪点」调整「纵向丝光」，或调用 `stockings.setParams({ satin: 0.72 })`。`#01` 雾面黑丝保留较弱的丝光。膝后附加褶皱默认关闭。
+
+| 固定吸收 50%，调整粘稠度 | 固定粘稠度 50%，调整吸收 |
+| :---: | :---: |
+| ![粘稠度 10%、50%、90%](docs/images/ink-viscosity.jpg) | ![吸收 0%、50%、100%](docs/images/ink-absorption.jpg) |
+
+两组图都浇注约 1.32 秒，停浇 0.35 秒后截图。粘稠度越高，液体流得越慢。吸收越高，表面积液越快浸入纱线。两个滑块均为相对值，范围 0–100。设 `stockings.liquid.options.absorption = 0` 可关闭新的吸收，已有湿痕会继续消退。清水、深红和乳白仍使用小液滴，吸收控制水珠沿途缩小和湿痕深浅。
+
+翡翠墨在每条腿的 256 × 512 柱面网格上分开记录表面液膜与织物染色。染痕随布料变形，流动方向按直立腿部近似。破口中心排液，未计算穿过破口后的三维飞溅或皮肤上的二次流动。
+
+**小液滴**
 
 | 清水 · Water | 深红 · Red dye | 乳白 · Milky fluid |
 | :---: | :---: | :---: |
@@ -44,7 +62,7 @@ npm run dev
 3. 切回 `1`，拉起沾有水珠的布面再松手。水珠随网格移动，大幅回弹时部分水珠会脱落。按 `2` 在水珠下方撕开破口，观察它滑到缺口后掉落。
 4. 按 `C` 清空液体并停止滴落，按 `R` 单独修复破洞。右侧「液滴与湿痕」可调新液滴大小、流速、每秒滴数和湿痕消退时间。
 
-**实时调整粘稠度**　按 `4` 后拖动底部「粘稠度」滑块，或展开右侧「液滴与湿痕」。两处同步，范围为 0%–100%。50% 保留原始设置，向左滑动时水珠流得更快，向右滑动时液体更稠，湿痕更集中，回弹时更容易出现拉丝。三种液体共用此设置，调整会即时影响布面上已有的水珠。按 `C` 清空液体会保留当前粘稠度。
+**实时调整粘稠度**　按 `4` 后拖动底部「粘稠度」滑块，或展开右侧「液滴与湿痕」。两处同步，范围为 0%–100%。50% 保留原始设置，向左滑动时水珠流得更快，向右滑动时液体更稠，湿痕更集中，回弹时更容易出现拉丝。四种液体共用此设置，调整会即时影响布面上已有的水珠。按 `C` 清空液体会保留当前粘稠度。
 
 ![相同起点和液滴大小下的 10%、50%、90% 粘稠度对比](docs/images/viscosity.jpg)
 
@@ -56,7 +74,7 @@ npm run dev
 
 ![液滴跟随侧拉的布料](docs/images/wet-pull.jpg)
 
-液体使用表面粒子近似，在变形三角面上计算重力切向分量。相同液体接触后可汇合，两条腿的湿痕分开记录。最多同时模拟 96 滴。默认适配直立腿部，离开布面的液滴只做短时自由落体，未模拟地面积水、飞溅或不同液体的混合。
+小液滴使用表面粒子近似，在变形三角面上计算重力切向分量。相同液体接触后可汇合，两条腿的湿痕分开记录。最多同时模拟 96 滴。默认适配直立腿部，离开布面的液滴只做短时自由落体，未模拟地面积水、飞溅或不同液体的混合。
 
 ### 从轻拉到完全断开
 
@@ -184,6 +202,7 @@ stockings.update(dt, elapsed);
 │       ├── StockingSystem.js     # 腿部识别、材质控制、破洞与合并系统
 │       ├── StockingCloth.js      # 局部测地线弹性膜 + XPBD 碰撞解算器
 │       ├── StockingLiquid.js     # 液滴流动、汇合与脱离
+│       ├── DyeFilm.js            # 浇注、布面分流、吸收与染色扩散
 │       ├── LiquidSurface.js      # 变形网格采样与接缝定位
 │       ├── LiquidRender.js       # 实例化水珠与湿痕纹理
 │       ├── StockingInteraction.js # 鼠标拉扯 / 勾丝 / 撕破 / 按压控制器
@@ -241,7 +260,7 @@ npm run dev
 
 | Task | Command | Result |
 | --- | --- | --- |
-| Offline demo | `npm run portable` | Open `dist/stocking-sim.html` for the standard demo or `dist/stocking-liquid.html` for running water. Both embed the model and decoders. |
+| Offline demo | `npm run portable` | Open `dist/stocking-ink.html` for the jade pour, `dist/stocking-liquid.html` for water or `dist/stocking-sim.html` for the standard demo. Each runs offline. |
 | Static site | `npm run build` | Serve the entire `dist/` directory. Run `npm run preview` for a local check. |
 | Regression tests | `npm test` | Check cloth contact, recoil, tearing, presets, drop merging, drying and detachment. |
 
@@ -249,17 +268,27 @@ Reload an open offline demo after replacing the file. The upper-right panel show
 
 ### Liquid flow
 
+**Jade ink on sheer white** — Open the ink demo or append `?preset=white&liquid=jade&rain=1&view=1` to the local URL. Press `L` to stop pouring. The glossy film drains away, leaving the knit visible through the stain. Press `C` to clear. In Drop mode, hold to pour and drag sideways for multiple rivulets. Press `2` to tear the stained fabric.
+
+**Sheen** — Orbit around style `#06` and adjust 纵向丝光 under 珠光与闪点, or call `stockings.setParams({ satin: 0.72 })`. Style `#01` keeps a softer matte finish. Extra knee wrinkles remain off by default.
+
+Compare [viscosity at 10, 50 and 90%](docs/images/ink-viscosity.jpg) and [absorption at 0, 50 and 100%](docs/images/ink-absorption.jpg). Each shot follows a 1.32 s pour and a 0.35 s pause. The other slider stays at 50%. Higher absorption transfers more liquid into the fibers. Set `stockings.liquid.options.absorption = 0` to stop new uptake. Existing stains continue to fade. For the three bead types, absorption controls trail strength and volume loss during sliding.
+
+Jade ink stores moving film and absorbed color separately on a 256 × 512 cylindrical grid per leg. Stains follow the deforming fabric. Downhill flow assumes upright legs. Tear centers drain the film without simulating secondary splashes or flow on the skin.
+
+**Small drops**
+
 [Water close-up](docs/images/water.jpg) · [Red dye](docs/images/red.jpg) · [Milky fluid](docs/images/milk.jpg) · [Pulled fabric](docs/images/wet-pull.jpg)
 
 Press `4` and select a liquid in the bottom toolbar. Click the fabric to add a drop, hold to keep feeding it or drag to scatter drops. Use View 05 for a close-up. Press `L` for overhead flow near the last placement. Switch to `1` to pull the wet fabric or `2` to open a tear beneath a drop. Press `C` to clear liquid and stop the emitter. Press `R` to repair tears separately. The liquid panel (液滴与湿痕) controls size, speed, emission rate and drying time.
 
-**Live viscosity** — Use the bottom slider in Drop mode or the synchronized liquid panel control. The relative scale runs from 0 to 100, with 50 matching the original response. Lower values flow faster. Higher values leave a denser trail and sustain a filament on recoil. The setting applies to all three liquid types and existing surface drops. Clearing the liquid preserves the setting. Use `stockings.liquid.options.viscosity = 80` in code. [Compare 10%, 50% and 90%](docs/images/viscosity.jpg).
+**Live viscosity** — Use the bottom slider in Drop mode or the synchronized liquid panel control. The relative scale runs from 0 to 100, with 50 matching the original response. Lower values flow faster. Higher values leave a denser trail and sustain a filament on recoil. The setting applies to all four liquid types and existing surface drops. Clearing the liquid preserves the setting. Use `stockings.liquid.options.viscosity = 80` in code. [Compare 10%, 50% and 90%](docs/images/viscosity.jpg).
 
 The size control is a multiplier for new drops. Start at `1.0` for small running beads or `0.5` for pinned droplets. Feed the same spot to start a run. Merged drops have a size limit and excess liquid strengthens the wet trail.
 
-Append `?view=4&liquid=water&rain=1` to the demo URL for a running close-up. Liquid IDs are `water`, `red` and `milk`. For plugin use, set `interaction.mode = 'liquid'`, adjust `stockings.liquid.options` or call `stockings.liquid.clear()`. The usual system update advances the liquid.
+Append `?view=4&liquid=water&rain=1` to the demo URL for a running close-up. Liquid IDs are `water`, `red`, `milk` and `jade`. For plugin use, set `interaction.mode = 'liquid'`, adjust `stockings.liquid.options` or call `stockings.liquid.clear()`. The usual system update advances the liquid.
 
-The solver projects gravity onto the deformed surface and tracks up to 96 drops on upright legs. Like liquids merge and each leg has an independent wet film. Released drops follow a short ballistic path. Ground pooling, impact splashes and mixing across different liquid types are outside the simulation.
+The bead solver projects gravity onto the deformed surface and tracks up to 96 drops on upright legs. Like liquids merge and each leg has an independent wet film. Released drops follow a short ballistic path. Ground pooling, impact splashes and mixing across different liquid types are outside the simulation.
 
 ### From a light pull to a full break
 

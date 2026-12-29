@@ -28,4 +28,6 @@ await writeFile(new URL('stocking-sim.html', dist), portable);
 const demo = portable.replace('<body class="studio-slate">', '<body class="studio-slate" data-demo="liquid=water&amp;rain=1&amp;view=4">');
 if (demo === portable) throw new Error('Missing liquid demo entry point');
 await writeFile(new URL('stocking-liquid.html', dist), demo);
-console.log('Built dist/stocking-sim.html and dist/stocking-liquid.html');
+const ink = portable.replace('<body class="studio-slate">', '<body class="studio-slate" data-demo="preset=white&amp;liquid=jade&amp;rain=1&amp;view=1">');
+await writeFile(new URL('stocking-ink.html', dist), ink);
+console.log('Built stocking-sim.html, stocking-liquid.html and stocking-ink.html');

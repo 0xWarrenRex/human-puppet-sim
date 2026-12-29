@@ -215,3 +215,88 @@ test('only a viscous drop forms a persistent filament on recoil',()=>{
     assert.equal(d.tether,false);
   }
 });
+
+test('jade wraps around a seam without staining the other leg, and clears with the beads',()=>{
+  l.options.type='jade';
+  const p=position(1,0);
+  assert.ok(l.add(p,1));
+  l.aim({bind:p,side:1});
+  tick(12);
+  const {width:w,height:h,data}=l.dye.map.image;
+  const half=w*h;
+  assert.equal(s.uniforms.uDye.value,1);
+  assert.ok(l.jet.mesh.visible);
+  assert.ok(!data.subarray(0,half).some(Boolean));
+  for(const x of [0,w-1]) assert.ok(data.some((v,k)=>k>=half && k%(2*w)===2*x && v>0));
+  l.aim(null);
+  tick(2);
+  assert.ok(!l.jet.mesh.visible && l.dye.active);
+  l.options.type='water';
+  assert.ok(l.add(position(),1));
+  tick(2);
+  assert.equal(l.drops.length,1);
+  l.clear();
+  assert.equal(s.uniforms.uDye.value,0);
+  assert.ok(!l.dye.active && !data.some(Boolean) && !l.drops.length);
+});
+
+test('viscosity slows jade and absorption transfers mobile liquid into the knit',()=>{
+  const run=(viscosity,absorption,hz=60)=>{
+    l.clear();
+    Object.assign(l.options,{type:'jade',viscosity,absorption});
+    l.aim({bind:position(),side:1});
+    for(let i=0;i<hz;i++) l.update(1/hz);
+    const total=a=>a.reduce((sum,n)=>sum+n,0);
+    return [l.dye.bounds[1].lo,total(l.dye.free),total(l.dye.bound)];
+  };
+  const thin=run(10,50), thick=run(90,50);
+  assert.ok(thin[0]<thick[0]);
+  const sealed=run(50,0), porous=run(50,100);
+  assert.equal(sealed[2],0);
+  assert.ok(porous[2]>0 && porous[1]<sealed[1]);
+  assert.deepEqual(run(50,50,30),run(50,50,120));
+});
+
+test('jade cannot flow through a full cut or remain at the centre of a rupture',()=>{
+  l.options.type='jade';
+  const p=position();
+  l.add(p,1);
+  tick(6);
+  s.addHole(p,1,s.info.legLen*0.065);
+  tick(3);
+  assert.equal(l.add(p,1),null);
+  const film=l.dye;
+  assert.ok(film.mask.some(Boolean));
+  assert.ok(film.mask.every((blocked,i)=>!blocked || (!film.free[i] && !film.bound[i])));
+  s.clearHoles();
+  const y=position(1,0,0.64).y;
+  s.cuts.push({side:1,low:y,high:y+0.001,done:true});
+  Object.assign(l.options,{auto:true,speed:2.5,viscosity:0});
+  for(let i=0;i<30;i++) l.update(1/60);
+  assert.ok(film.active && film.bounds[1].lo>0.64*film.map.image.height/2);
+});
+
+test('new satin control resets with a preset, leaving knee folds opt-in',()=>{
+  s.applyPreset('white');
+  const white=s.uniforms.uSatin.value;
+  assert.ok(white>0);
+  s.setParams({satin:0});
+  assert.equal(s.uniforms.uSatin.value,0);
+  s.applyPreset('black');
+  assert.ok(s.uniforms.uSatin.value<white);
+  assert.equal(s.uniforms.uKneeWrinkle.value,0);
+});
+
+test('an automatic pour is deterministic across render rates and eventually dries',()=>{
+  function pour(hz) {
+    l.clear();
+    Object.assign(l.options,{type:'jade',auto:true,lifetime:3});
+    l.source={side:1,u:0.25};
+    for(let i=0;i<hz;i++) l.update(1/hz);
+    return l.dye.map.image.data.slice();
+  }
+  assert.deepEqual(pour(30),pour(120));
+  l.options.auto=false;
+  for(let i=0;i<360;i++) l.update(1/60);
+  assert.ok(!l.dye.active && !s.uniforms.uDye.value && !l.jet.mesh.visible);
+});
