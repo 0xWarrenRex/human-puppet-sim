@@ -766,7 +766,7 @@ function syncModeButtons() {
 
 function buildGUI() {
   if (gui) gui.destroy();
-  gui = new GUI({ title: appTitle });
+  gui = new GUI({ title: appTitle, width: 288 });
 
   const st = {
     targetMesh: selectedMeshIdx,

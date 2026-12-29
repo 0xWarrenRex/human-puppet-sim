@@ -24,7 +24,7 @@ const portable = html.replace(tag, () => [
   '<script type="application/json" id="portable-assets">' + JSON.stringify(files) + '</script>',
   '<script type="module">' + bundle.replace(/<\/script/gi, '<\\/script') + '</script>',
 ].join('\n'));
-await writeFile(new URL('stocking-sim.html', dist), portable);
+await writeFile(new URL('human-puppet-sim.html', dist), portable);
 const demos = {
   sway: 'view=7&motion=Sway',
   upper: 'view=6&motion=Walk',
@@ -37,6 +37,6 @@ for (const [name, query] of Object.entries(demos)) {
   const demo = portable.replace('<body class="studio-slate">',
     `<body class="studio-slate" data-demo="${query.replaceAll('&','&amp;')}">`);
   if (demo === portable) throw new Error('Missing demo entry point');
-  await writeFile(new URL(`stocking-${name}.html`, dist), demo);
+  await writeFile(new URL(`human-puppet-${name}.html`, dist), demo);
 }
 console.log('Built the standard, sway, upper body, motion, liquid, ink and knit detail demos.');
