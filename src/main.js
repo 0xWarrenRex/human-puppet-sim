@@ -587,7 +587,7 @@ function mountSceneRoot(root, displayName, isCustom) {
         o.material = new THREE.MeshStandardMaterial({ color: 0xe6c2b0, roughness: 0.55, metalness: 0.0 });
       }
       // The garment replaces body faces. It must stay visible and keep its own PBR maps.
-      if (o.userData.integratedGarment === true) return;
+      if (o.userData.integratedGarment === true || o.userData.integratedHead === true) return;
       if (!o.name) o.name = `Mesh_${meshes.length}`;
       meshes.push(o);
     }

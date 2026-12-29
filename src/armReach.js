@@ -30,6 +30,25 @@ export class ArmReach {
     this.applied = false;
   }
 
+  deflect(chest, distance) {
+    if (!this.applied) {
+      for (const [joint, q] of this.original) q.copy(joint.quaternion);
+      this.applied = true;
+    }
+    const { arm, elbow, shoulder, upper, target } = this;
+    shoulder.setFromMatrixPosition(arm.matrixWorld);
+    upper.setFromMatrixPosition(elbow.matrixWorld).sub(shoulder);
+    chest.getWorldQuaternion(this.parentQ);
+    target.set(this.side * distance, 0, 0).applyQuaternion(this.parentQ).add(upper);
+    arm.parent.getWorldQuaternion(this.parentQ);
+    this.armQ.multiplyQuaternions(this.parentQ, arm.quaternion);
+    this.elbowQ.multiplyQuaternions(this.armQ, elbow.quaternion);
+    this.armQ.premultiply(this.turn.setFromUnitVectors(upper.normalize(), target.normalize()));
+    arm.quaternion.multiplyQuaternions(this.parentQ.invert(), this.armQ);
+    elbow.quaternion.multiplyQuaternions(this.armQ.invert(), this.elbowQ);
+    arm.updateMatrixWorld(true);
+  }
+
   fit(chest, amount, correction = 0) {
     if (!amount && !correction) return;
     for (const [joint, q] of this.original) q.copy(joint.quaternion);

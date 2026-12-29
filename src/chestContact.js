@@ -1,3 +1,4 @@
+import { UpperArmContact } from './upperArmContact.js';
 import { PalmSurface } from './palmSurface.js';
 import { ArmReach } from './armReach.js';
 import { Matrix4, Vector3, MathUtils } from 'three';
@@ -33,8 +34,10 @@ export class ChestContact {
     this.parent = pair[0].bone.parent;
     this.inverse = new Matrix4();
     this.surfaces = [];
+    this.armWeights = [0, 0];
     this.weights = [0, 0, 0];
     this.hands = hands.map(([wrist, fingers], i) => ({ wrist, fingers,
+      upper: new UpperArmContact(),
       reach: new ArmReach(wrist, i ? -1 : 1),
       heel: new Vector3(), knuckle: new Vector3(), tip: new Vector3() }));
     this.normal = new Vector3();
@@ -89,7 +92,7 @@ export class ChestContact {
       h.tip.set(0, 0.049, 0).applyMatrix4(h.fingers.matrixWorld).applyMatrix4(this.inverse);
       h.heel.lerp(h.knuckle, 0.52);
     }
-    for (const l of this.lobes) {
+    for (const [i, l] of this.lobes.entries()) {
       const { bone } = l.spring;
       l.center.copy(bone.position);
       l.center.z -= 0.034 * bone.scale.z;
@@ -101,6 +104,8 @@ export class ChestContact {
         this.sample(l, h.knuckle, 0.021);
         this.sample(l, h.tip, 0.016);
       }
+      const hand = this.hands[i];
+      this.armWeights[i] = hand.upper.solve(hand.reach, l, this.inverse, this.parent, dt, settings.support);
       // Immediate resistance on approach, slower release after the palm lifts.
       const tau = l.push.lengthSq() > l.load.lengthSq() ? 0.019 : 0.085;
       l.load.lerp(l.push, dt > 0 ? 1 - Math.exp(-dt / tau) : 1);
@@ -139,6 +144,11 @@ export class ChestContact {
     this.weights[2] = MathUtils.smoothstep(this.overlap, 0, 0.023);
     for (const mesh of this.surfaces) {
       for (let i = 0; i < 3; i++) mesh.morphTargetInfluences[i] = this.weights[i];
+      const dict = mesh.morphTargetDictionary;
+      if (dict.UpperArm_L != null && dict.UpperArm_R != null) {
+        mesh.morphTargetInfluences[dict.UpperArm_L] = this.armWeights[0];
+        mesh.morphTargetInfluences[dict.UpperArm_R] = this.armWeights[1];
+      }
     }
   }
 }

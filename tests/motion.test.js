@@ -21,9 +21,9 @@ function character(clip) {
   const nodes = asset.nodes.map(n => {
     const b = new Bone();
     b.name = n.name;
-    if (n.mesh != null) {
-      b.morphTargetDictionary = { Palm_L: 0, Palm_R: 1, CenterPress: 2 };
-      b.morphTargetInfluences = [0, 0, 0];
+    if (n.mesh != null && asset.meshes[n.mesh].weights) {
+      b.morphTargetDictionary = Object.fromEntries(asset.meshes[n.mesh].extras.targetNames.map((name,i) => [name,i]));
+      b.morphTargetInfluences = asset.meshes[n.mesh].weights.slice();
       root.add(b);
     }
     if (n.translation) b.position.fromArray(n.translation);
@@ -45,7 +45,7 @@ function character(clip) {
 }
 
 test('skin, trim and fabric share seam weights and all four spring joints', () => {
-  assert.equal(asset.meshes.length, 3);
+  assert.equal(asset.meshes.length, 4);
   assert.ok(asset.nodes.find(n => n.name === 'Head').extras.headMask);
   const joints = asset.skins[0].joints;
   const dynamic = joints.filter(i => asset.nodes[i].extras?.springRegion);
@@ -56,7 +56,7 @@ test('skin, trim and fabric share seam weights and all four spring joints', () =
     const { attributes: attrs, material } = mesh.primitives[0];
     const p = values(attrs.POSITION), j = values(attrs.JOINTS_0), w = values(attrs.WEIGHTS_0);
     assert.ok(asset.materials[material].normalTexture);
-    assert.ok(dynamic.every(id => j.includes(joints.indexOf(id))));
+    if (mesh.weights) assert.ok(dynamic.every(id => j.includes(joints.indexOf(id))));
     for (let i = 0; i < p.length / 3; i++) {
       const key = p.subarray(i*3, i*3+3).join();
       const prev = seen.get(key);
@@ -74,7 +74,7 @@ test('baked clips loop and the live solver replaces their spring tracks', () => 
   const player = character('Walk');
   assert.deepEqual(player.clips.map(c => c.name), ['Idle', 'Walk', 'Jump', 'Sway', 'Contact']);
   for (const [i, c] of player.root.animations.entries()) {
-    assert.equal(player.clips[i].tracks.length, c.tracks.length - (c.name === 'Contact' ? 9 : 4));
+    assert.equal(player.clips[i].tracks.length, c.tracks.length - (['Sway', 'Contact'].includes(c.name) ? 9 : 4));
     for (const track of c.tracks) {
       const n = track.getValueSize();
       const array = track.values;
@@ -162,7 +162,7 @@ test('hand contact can be one-sided, bilateral and fully released', () => {
     }
     if (i === 240) {
       assert.ok(c.weights.every(w => w > 0.65));
-      for (const mesh of c.surfaces) assert.deepEqual(mesh.morphTargetInfluences, c.weights);
+      for (const mesh of c.surfaces) assert.deepEqual(mesh.morphTargetInfluences, [...c.weights, ...c.armWeights]);
       const [a, b] = c.lobes.map(l => l.spring.bone);
       assert.ok(a.scale.x < 1 && b.scale.x < 1);
       assert.ok(a.position.x > 0 && b.position.x < 0);
@@ -203,4 +203,76 @@ test('contact scrubbing overrides a fade, jumps to a stable pose and resumes', (
   m.paused = false;
   m.update(0.05);
   assert.ok(m.active.get(m.index).action.time > 0);
+});
+
+test('the neck is closed across material splits and uses one set of skinning data', () => {
+  const skin = asset.nodes.find(n => n.name === 'Body_Skin');
+  const face = asset.nodes.find(n => n.extras?.integratedHead);
+  assert.equal(face.skin, skin.skin);
+  const seams = new Map(), edges = new Map();
+  let shared = 0;
+  for (const node of [skin, face]) {
+    const {attributes, indices} = asset.meshes[node.mesh].primitives[0];
+    const p = values(attributes.POSITION), normals = values(attributes.NORMAL);
+    const w = values(attributes.WEIGHTS_0), joints = values(attributes.JOINTS_0);
+    const keys = new Map();
+    for (let i = 0; i < p.length/3; i++) {
+      const [x,y,z] = p.subarray(i*3,i*3+3);
+      // Inspect the join around the original 1.40 m neck, excluding the bob.
+      if (Math.abs(y - 1.40) > 0.012 || Math.hypot(x, z + 0.031) > 0.053) continue;
+      const key = [x,y,z].join();
+      keys.set(i, key);
+      const data = [...normals.subarray(i*3,i*3+3), ...w.subarray(i*4,i*4+4), ...joints.subarray(i*4,i*4+4)];
+      if (node === skin) seams.set(key, data);
+      else if (seams.has(key)) {
+        assert.deepEqual(data, seams.get(key));
+        shared++;
+      }
+    }
+    const faces = values(indices);
+    for (let i = 0; i < faces.length; i += 3) {
+      for (let j = 0; j < 3; j++) {
+        const a = keys.get(faces[i+j]), b = keys.get(faces[i+(j+1)%3]);
+        if (!a || !b) continue;
+        assert.notEqual(a,b);
+        const key = a + '/' + b;
+        assert.ok(!edges.has(key), 'duplicate or flipped triangle at the neck');
+        edges.set(key, b + '/' + a);
+      }
+    }
+  }
+  assert.ok(shared >= 60 && edges.size > 1000);
+  for (const opposite of edges.values()) assert.ok(edges.has(opposite), 'open boundary at the neck');
+});
+
+test('Sway compresses the outer garment without palm contact and releases on return to Idle', () => {
+  const m = character('Sway');
+  const c = m.contact;
+  assert.ok(c.armWeights[0] > 0.4);
+  assert.ok(c.armWeights[0] > c.armWeights[1]);
+  assert.deepEqual(c.weights.slice(0,2), [0,0]);
+  assert.ok(c.lobes[0].spring.bone.position.x < c.lobes[0].spring.rest.x);
+  const peak = [0,0];
+  for (let frame = 0; frame < 16*60; frame++) {
+    m.update(1/60);
+    for (const [i, load] of c.armWeights.entries()) {
+      assert.ok(load >= 0 && load <= 1);
+      peak[i] = Math.max(peak[i], load);
+    }
+    for (const mesh of c.surfaces) assert.deepEqual(mesh.morphTargetInfluences.slice(3), c.armWeights);
+  }
+  assert.ok(peak.every(load => load > 0.4));
+  m.paused = true;
+  for (const size of [0.65, 1.45, 1]) {
+    m.settings.chest.size = size;
+    m.refreshShape();
+    const elbow = c.hands[0].reach.elbow;
+    const pose = elbow.matrixWorld.clone();
+    m.refreshShape();
+    assert.deepEqual(elbow.matrixWorld, pose);
+  }
+  m.select(0);
+  for (let i = 0; i < 120; i++) m.update(1/60);
+  assert.deepEqual(c.armWeights, [0,0]);
+  m.dispose();
 });

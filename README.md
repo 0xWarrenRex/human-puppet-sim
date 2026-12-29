@@ -41,6 +41,10 @@ npm run dev
 
 离线文件更新后，请重新打开或刷新已有页面。右上角显示当前版本号。若看不到界面，按 `F` 退出净屏。
 
+### 头颈接缝
+
+默认模型保留了短发和面部贴图。颈部用两圈过渡网格连接头和身体，接缝两侧共享位置、法线和骨骼权重。查看接缝时，选 VIEW 07，在「头部动态马赛克」里关闭「启用遮挡」，拖动背景旋转到侧面，再切到前倾摆动检查后颈。网页默认开启遮挡，GLB 文件保留完整头部。
+
 ### 手部接触
 
 打开 `dist/human-puppet-contact.html`，或选择顶部「手部接触 · Contact」。6.4 秒的循环动作中，先单手接触，接着双手合压，再松开。拖动「接触进度」会暂停在当前姿势。约三分之一处可观察左右受力差异，约八分之五处可查看双侧挤压。拖动背景旋转视角，点击「继续」播放。
@@ -49,7 +53,7 @@ npm run dev
 | :---: | :---: | :---: |
 | ![单手先接触](docs/images/contact-first.jpg) | ![双手合压](docs/images/contact-hold.jpg) | ![松开后回弹](docs/images/contact-release.jpg) |
 
-求解器用掌根、指节和指端估计接触深度，分别计算两侧位移和相互挤压。皮肤、衣料和包边共用三组局部变形。改变胸部大小后，网页会调整手腕目标并重新求解肘部角度。单独播放 GLB 时使用默认体型的烘焙动作。接触是局部近似，手指按组运动，极端姿势下仍可能有细小间隙或穿插。
+求解器用掌根、指节和指端估计接触深度，分别计算两侧位移和相互挤压。前倾时还会检测肩膀到手肘的上臂内侧，接触后外缘向内压，离开后逐渐回弹。皮肤、衣料和包边共用五组局部变形。改变胸部大小后，网页会调整手腕目标并重新求解肘部角度。单独播放 GLB 时使用默认体型的烘焙动作。接触是局部近似，手指按组运动，极端姿势下仍可能有细小间隙或穿插。
 
 ### 动作与镜头
 
@@ -239,6 +243,7 @@ stockings.update(dt, elapsed);
 │   ├── motion.js                 # 循环播放、变速与动作混合
 │   ├── secondaryMotion.js        # 体型与弹性骨骼
 │   ├── chestContact.js           # 手部接触与双侧挤压
+│   ├── upperArmContact.js        # 上臂接触、侧压与释放
 │   ├── armReach.js               # 肩肘逆运动学
 │   ├── palmSurface.js            # 掌面与衣料间距采样
 │   ├── headMosaic.js             # 头部二维马赛克
@@ -314,11 +319,15 @@ npm run dev
 
 Reload an open offline demo after replacing the file. The upper-right panel shows the version. Press `F` to restore hidden controls.
 
+### Head and neck
+
+The default model retains the bob and facial texture. Two rings of triangles bridge the head and torso. Positions, normals and skin weights match across the material boundary. To inspect the join, choose VIEW 07, switch off 启用遮挡 under 头部动态马赛克 and drag the background to orbit. Check the nape during Sway. The browser enables masking by default. The GLB contains the complete head.
+
 ### Hand contact
 
 Open `dist/human-puppet-contact.html` or select **Contact** in the motion menu. Drag the timeline to freeze the 6.4-second loop. Inspect one-sided contact about a third of the way through and bilateral compression near the five-eighths mark. Orbit by dragging the background and press 继续 to resume.
 
-The solver samples the heel of the palm, knuckles and fingers. The two sides react separately and compress against each other. Skin, fabric and trim share three local morph targets. The browser retargets wrists and elbows for the current body shape. Standalone GLB players use the baked default pose sequence. Grouped fingers and approximate contact can leave small gaps or intersections at extreme poses.
+The solver samples the heel of the palm, knuckles and fingers. The two sides react separately and compress against each other. During Sway, contact along the inner upper arm compresses the outer edge and eases off as the arm moves away. Skin, fabric and trim share five local morph targets. The browser retargets wrists and elbows for the current body shape. Standalone GLB players use the baked default pose sequence. Grouped fingers and approximate contact can leave small gaps or intersections at extreme poses.
 
 ### Motion and camera
 
