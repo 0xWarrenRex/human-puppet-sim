@@ -1,10 +1,10 @@
 # 人体布偶模拟 · Human Puppet Simulation
 
-基于 Three.js 的实时人体布偶模拟。切换待机、行走、小跳和前倾摆动，调节体型与弹性，或用跟拍镜头观察动作。还可以试穿 100 款丝袜，拉扯布料、撕开织纹，观察液滴汇流和湿痕。
+基于 Three.js 的实时人体布偶模拟。切换待机、行走、小跳、前倾摆动和手部接触，调节体型与弹性，或用跟拍镜头观察动作。还可以试穿 100 款丝袜，拉扯布料、撕开织纹，观察液滴汇流和湿痕。
 
-A real-time human puppet simulator built with Three.js. Switch between four looping motions, adjust body shape and spring response, and follow the character with a moving camera. Try 100 hosiery styles, stretch and tear the fabric, and watch droplets merge and leave wet trails.
+A real-time human puppet simulator built with Three.js. Switch between five looping motions, adjust body shape and spring response, and follow the character with a moving camera. Try 100 hosiery styles, stretch and tear the fabric, and watch droplets merge and leave wet trails.
 
-**[动作与镜头](#动作与镜头) · [Motion and camera](#motion-and-camera) · [破洞特写](#织纹和破洞特写) · [Tear detail](#knit-and-tear-detail) · [液体演示](#液滴与湿痕) · [Liquid flow](#liquid-flow) · [中文说明](#中文说明) · [English](#english) · [插件集成](#插件集成示例) · [Plugin usage](#plugin-usage)**
+**[手部接触](#手部接触) · [Hand contact](#hand-contact) · [动作与镜头](#动作与镜头) · [Motion and camera](#motion-and-camera) · [破洞特写](#织纹和破洞特写) · [Tear detail](#knit-and-tear-detail) · [液体演示](#液滴与湿痕) · [Liquid flow](#liquid-flow) · [中文说明](#中文说明) · [English](#english) · [插件集成](#插件集成示例) · [Plugin usage](#plugin-usage)**
 
 | 待机 · Idle | 行走 · Walk | 前倾跟拍 · Sway |
 | :---: | :---: | :---: |
@@ -35,11 +35,21 @@ npm run dev
 
 | 任务 | 命令 | 结果 |
 | --- | --- | --- |
-| 离线体验 | `npm run portable` | 打开 `dist/human-puppet-detail.html` 看破洞特写，`dist/human-puppet-ink.html` 看白丝浇墨，`dist/human-puppet-liquid.html` 看清水滴落，`dist/human-puppet-sim.html` 进入常规版。动作演示见下方，七个文件均可独立运行 |
+| 离线体验 | `npm run portable` | 打开 `dist/human-puppet-detail.html` 看破洞特写，`dist/human-puppet-ink.html` 看白丝浇墨，`dist/human-puppet-liquid.html` 看清水滴落，`dist/human-puppet-sim.html` 进入常规版。动作演示见下方，八个文件均可独立运行 |
 | 部署网站 | `npm run build` | 将整个 `dist/` 放到静态服务器，或用 `npm run preview` 在本地预览 |
 | 回归测试 | `npm test` | 验证布面碰撞、撕裂与回弹、预设、液滴汇合、湿痕和脱落 |
 
 离线文件更新后，请重新打开或刷新已有页面。右上角显示当前版本号。若看不到界面，按 `F` 退出净屏。
+
+### 手部接触
+
+打开 `dist/human-puppet-contact.html`，或选择顶部「手部接触 · Contact」。6.4 秒的循环动作中，先单手接触，接着双手合压，再松开。拖动「接触进度」会暂停在当前姿势。约三分之一处可观察左右受力差异，约八分之五处可查看双侧挤压。拖动背景旋转视角，点击「继续」播放。
+
+| 单侧接触 · First contact | 双侧受压 · Compression | 松手 · Release |
+| :---: | :---: | :---: |
+| ![单手先接触](docs/images/contact-first.jpg) | ![双手合压](docs/images/contact-hold.jpg) | ![松开后回弹](docs/images/contact-release.jpg) |
+
+求解器用掌根、指节和指端估计接触深度，分别计算两侧位移和相互挤压。皮肤、衣料和包边共用三组局部变形。改变胸部大小后，网页会调整手腕目标并重新求解肘部角度。单独播放 GLB 时使用默认体型的烘焙动作。接触是局部近似，手指按组运动，极端姿势下仍可能有细小间隙或穿插。
 
 ### 动作与镜头
 
@@ -53,7 +63,7 @@ npm run dev
 | 切换跟拍 | 选「前倾摆动」或 VIEW 08 开启跟拍。选 VIEW 06 或 07 保持当前动作并恢复自由镜头 |
 | 调整遮挡 | 右上角「头部动态马赛克」控制开关、轮廓外扩和横向格数。遮罩在网页渲染时逐帧采样，净屏时也会保留。单独打开 GLB 时不包含遮罩 |
 
-内置角色有 27 根骨骼和 4 个循环动作。皮肤、衣料与包边各自使用独立的 PBR 材质，接缝共享蒙皮权重。衣物与身体连在同一表面。四根局部骨骼根据躯干和骨盆的加速度计算回弹。GLB 内保存默认回弹轨道，网页加载后用实时求解替换。自定义模型可播放自带动作，体型、跟拍和遮罩需要对应的骨骼标记。
+内置角色有 27 根骨骼和 5 个循环动作。皮肤、衣料与包边各自使用独立的 PBR 材质，接缝共享蒙皮权重。衣物与身体连在同一表面。四根局部骨骼根据躯干和骨盆的加速度计算回弹。GLB 内保存默认回弹轨道，网页加载后用实时求解替换。自定义模型可播放自带动作，体型、跟拍和遮罩需要对应的骨骼标记。
 
 ### 织纹和破洞特写
 
@@ -228,6 +238,9 @@ stockings.update(dt, elapsed);
 │   ├── main.js                   # 演示摄影棚、多格式上传与参数面板
 │   ├── motion.js                 # 循环播放、变速与动作混合
 │   ├── secondaryMotion.js        # 体型与弹性骨骼
+│   ├── chestContact.js           # 手部接触与双侧挤压
+│   ├── armReach.js               # 肩肘逆运动学
+│   ├── palmSurface.js            # 掌面与衣料间距采样
 │   ├── headMosaic.js             # 头部二维马赛克
 │   ├── followShot.js             # 俯拍镜头轨迹
 │   ├── styleBrowser.js           # 100 款丝袜样式库搜索、分类与实时预览卡片
@@ -301,6 +314,12 @@ npm run dev
 
 Reload an open offline demo after replacing the file. The upper-right panel shows the version. Press `F` to restore hidden controls.
 
+### Hand contact
+
+Open `dist/human-puppet-contact.html` or select **Contact** in the motion menu. Drag the timeline to freeze the 6.4-second loop. Inspect one-sided contact about a third of the way through and bilateral compression near the five-eighths mark. Orbit by dragging the background and press 继续 to resume.
+
+The solver samples the heel of the palm, knuckles and fingers. The two sides react separately and compress against each other. Skin, fabric and trim share three local morph targets. The browser retargets wrists and elbows for the current body shape. Standalone GLB players use the baked default pose sequence. Grouped fingers and approximate contact can leave small gaps or intersections at extreme poses.
+
 ### Motion and camera
 
 Open `dist/human-puppet-sway.html` or append `?view=7&motion=Sway` to the local URL. Press **F** for a clean view. The 16-second loop follows a forward lean, weight shifts and shoulder turns from a high front angle. The camera pushes in and pulls back before the movement slows. Use a 9∶16 portrait window for the intended framing.
@@ -313,7 +332,7 @@ Open `dist/human-puppet-sway.html` or append `?view=7&motion=Sway` to the local 
 | Switch cameras | Sway or VIEW 08 starts the follow shot. VIEW 06 and 07 restore manual control while keeping the current clip. |
 | Adjust head masking | Open 头部动态马赛克 in the inspector to adjust coverage and grid width. The browser samples a moving screen-space mosaic even in clean view. A standalone GLB viewer will show the unmasked model. |
 
-The character uses 27 joints and four looping clips. Skin, fabric and piping have separate PBR materials and matching weights along shared seams. The garment forms part of the body surface. Four secondary joints respond to chest and pelvis acceleration. The browser replaces their baked GLB tracks with live simulation. Uploaded models can play their own clips. Shape controls, the follow camera and the mask depend on the bundled rig metadata.
+The character uses 27 joints and five looping clips. Skin, fabric and piping have separate PBR materials and matching weights along shared seams. The garment forms part of the body surface. Four secondary joints respond to chest and pelvis acceleration. The browser replaces their baked GLB tracks with live simulation. Uploaded models can play their own clips. Shape controls, the follow camera and the mask depend on the bundled rig metadata.
 
 ### Knit and tear detail
 

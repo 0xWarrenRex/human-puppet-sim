@@ -26,6 +26,7 @@ const portable = html.replace(tag, () => [
 ].join('\n'));
 await writeFile(new URL('human-puppet-sim.html', dist), portable);
 const demos = {
+  contact: 'view=6&motion=Contact',
   sway: 'view=7&motion=Sway',
   upper: 'view=6&motion=Walk',
   motion: 'view=5&motion=Idle',
@@ -39,4 +40,4 @@ for (const [name, query] of Object.entries(demos)) {
   if (demo === portable) throw new Error('Missing demo entry point');
   await writeFile(new URL(`human-puppet-${name}.html`, dist), demo);
 }
-console.log('Built the standard, sway, upper body, motion, liquid, ink and knit detail demos.');
+console.log('Built the standard, contact, sway, upper body, motion, liquid, ink and knit detail demos.');

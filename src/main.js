@@ -386,13 +386,21 @@ const motionControls = document.getElementById('motionControls');
 const clipSelect = document.getElementById('clipSelect');
 const playback = document.getElementById('playback');
 
+const contactTime = document.getElementById('contactTime');
+const contactSeek = document.getElementById('contactSeek');
+contactSeek.oninput = () => {
+  motion.seekContact(contactSeek.valueAsNumber / 1000);
+  syncPlayback();
+};
+
 function syncPlayback() {
+  contactTime.hidden = motion.contactIndex < 0 || motion.index !== motion.contactIndex;
   playback.textContent = motion.paused ? '▶ 继续' : 'Ⅱ 暂停';
 }
 clipSelect.addEventListener('change', () => {
   motion.select(clipSelect.selectedIndex);
   if (motion.index === swayIndex) setView(7);
-  else if (following) setView(6);
+  else if (following || motion.clips[motion.index].name === 'Contact') setView(6);
   syncPlayback();
   clipSelect.blur();
 });
@@ -436,7 +444,7 @@ function mountMotion(root) {
       input.oninput();
     }
   };
-  const labels = new Map([['Idle', '站立待机 · Idle'], ['Walk', '原地行走 · Walk'], ['Jump', '原地小跳 · Jump'], ['Sway', '前倾摆动 · Sway']]);
+  const labels = new Map([['Idle', '站立待机 · Idle'], ['Walk', '原地行走 · Walk'], ['Jump', '原地小跳 · Jump'], ['Sway', '前倾摆动 · Sway'], ['Contact', '手部接触 · Contact']]);
   clipSelect.replaceChildren(...motion.clips.map((c, i) =>
     new Option(labels.get(c.name) || c.name || '动画 ' + (i + 1), String(i))));
   clipSelect.selectedIndex = motion.index;
@@ -1180,6 +1188,10 @@ renderer.setAnimationLoop(() => {
     if (viewAnim.t >= 1) viewAnim = null;
   }
   motion?.update(dt);
+  if (motion && !contactTime.hidden && !motion.paused) {
+    const action = motion.active.get(motion.index).action;
+    contactSeek.value = Math.round(1000 * action.time / action.getClip().duration);
+  }
   if (following && motion && mosaic) {
     followShot(camera, controls.target, mosaic, motion.active.get(swayIndex).action.time);
   } else {

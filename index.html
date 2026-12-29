@@ -43,6 +43,12 @@
     #springPanel label { white-space: nowrap; display: flex; align-items: center; gap: 6px; line-height: 30px; }
     #springPanel input { min-width: 0; flex: 1; accent-color: #a2d7f7; }
     #springPanel output { margin-left: auto; font-variant-numeric: tabular-nums; }
+    #contactTime:not([hidden]) {
+      display: flex; align-items: center; gap: 7px; padding: 5px 9px;
+      background: #152532e8; color: #e4edf3; border-radius: 5px;
+      font: 600 11px system-ui; white-space: nowrap;
+    }
+    #contactTime input { accent-color: #a2d7f7; width: 115px; }
     #motionSpeed { color-scheme: dark; }
     @media(max-width: 600px) {
       #motionControls { flex-wrap: wrap; }
@@ -354,6 +360,9 @@
         <option value="1">1×</option><option value="0.5">0.5×</option><option value="0.25">0.25×</option>
       </select>
       <button id="playback" type="button" title="暂停或继续角色动画">Ⅱ 暂停</button>
+      <label id="contactTime" hidden>接触进度
+        <input id="contactSeek" type="range" min="0" max="1000" value="0" title="拖动暂停并查看接触姿势">
+      </label>
       <details id="springPanel" hidden>
         <summary>体型与动态</summary>
         <section>

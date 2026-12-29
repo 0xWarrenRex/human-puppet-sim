@@ -1,3 +1,4 @@
+import { ChestContact } from './chestContact.js';
 import { TissueSpring } from './secondaryMotion.js';
 import { AnimationMixer, AnimationClip } from 'three';
 
@@ -15,12 +16,15 @@ export class MotionPlayer {
     root.traverse(node => {
       if (node.isBone && Object.hasOwn(this.settings, node.userData.springRegion)) this.springs.push(new TissueSpring(node));
     });
+    this.contact = ChestContact.create(root, this.springs);
     if (this.springs.length) {
-      // External viewers use baked translations. Replace only those tracks here.
-      const baked = new Set(this.springs.map(s => s.bone.name + '.position'));
+      // External viewers use baked motion and pressure. Replace only those tracks here.
+      const baked = new Set(this.springs.flatMap(s => [s.bone.name + '.position', s.bone.name + '.scale']));
+      for (const surface of this.contact?.surfaces ?? []) baked.add(surface.name + '.morphTargetInfluences');
       this.clips = this.clips.map(c => new AnimationClip(c.name, c.duration,
         c.tracks.filter(track => !baked.has(track.name)), c.blendMode));
     }
+    this.contactIndex = this.clips.findIndex(c => c.name === 'Contact');
     this.mixer = new AnimationMixer(root);
     this.active = new Map();
     this.index = -1;
@@ -48,6 +52,7 @@ export class MotionPlayer {
     const elapsed = Math.min(dt, 0.1) * this.rate;
     const count = this.springs.length ? Math.max(1, Math.ceil(elapsed * 90)) : 1;
     for (let n = 0; n < count; n++) this.advance(elapsed / count);
+    this.contact?.fitSurface();
   }
 
   advance(dt) {
@@ -61,17 +66,40 @@ export class MotionPlayer {
         action.setEffectiveWeight(from * (1 - k) + (i === this.index ? k : 0));
       }
     }
+    this.contact?.restoreArms();
     this.mixer.update(dt);
     // Picking and surface-bound droplets read bone matrices before the render pass.
     this.root.updateMatrixWorld(true);
     for (const spring of this.springs) spring.step(dt, this.settings[spring.region]);
+    this.solveContact(dt);
+  }
+
+  // Scrubbing evaluates the requested pose without treating the time jump
+  // as an impulse. Resume regular time integration on the next Play.
+  seekContact(fraction) {
+    if (this.index < 0 || this.index !== this.contactIndex) return;
+    this.paused = true;
+    this.fade = 1;
+    const duration = this.clips[this.index].duration;
+    this.active.get(this.index).action.time = Math.min(duration - 1e-6, Math.max(0, duration * fraction));
+    this.advance(0);
+    this.contact?.fitSurface();
+  }
+
+  solveContact(dt) {
+    const weight = this.active.get(this.contactIndex)?.action.getEffectiveWeight() || 0;
+    this.contact?.solve(dt, this.settings.chest, weight);
   }
 
   refreshShape() {
+    this.contact?.restoreArms();
     for (const spring of this.springs) spring.pose(this.settings[spring.region]);
+    this.solveContact(0);
+    this.contact?.fitSurface();
   }
 
   dispose() {
+    this.contact?.restoreArms();
     this.mixer.stopAllAction();
     this.mixer.uncacheRoot(this.root);
     this.active.clear();

@@ -21,6 +21,11 @@ function character(clip) {
   const nodes = asset.nodes.map(n => {
     const b = new Bone();
     b.name = n.name;
+    if (n.mesh != null) {
+      b.morphTargetDictionary = { Palm_L: 0, Palm_R: 1, CenterPress: 2 };
+      b.morphTargetInfluences = [0, 0, 0];
+      root.add(b);
+    }
     if (n.translation) b.position.fromArray(n.translation);
     if (n.rotation) b.quaternion.fromArray(n.rotation);
     b.userData = n.extras || {};
@@ -32,7 +37,8 @@ function character(clip) {
     const { input, output } = a.samplers[c.sampler];
     const rotation = c.target.path === 'rotation';
     const Track = rotation ? QuaternionKeyframeTrack : VectorKeyframeTrack;
-    return new Track(nodes[c.target.node].name + (rotation ? '.quaternion' : '.position'),
+    const prop = { rotation: 'quaternion', translation: 'position', weights: 'morphTargetInfluences', scale: 'scale' };
+    return new Track(nodes[c.target.node].name + '.' + prop[c.target.path],
       values(input), values(output));
   })));
   return new MotionPlayer(root, clip);
@@ -66,9 +72,9 @@ test('skin, trim and fabric share seam weights and all four spring joints', () =
 
 test('baked clips loop and the live solver replaces their spring tracks', () => {
   const player = character('Walk');
-  assert.deepEqual(player.clips.map(c => c.name), ['Idle', 'Walk', 'Jump', 'Sway']);
+  assert.deepEqual(player.clips.map(c => c.name), ['Idle', 'Walk', 'Jump', 'Sway', 'Contact']);
   for (const [i, c] of player.root.animations.entries()) {
-    assert.equal(player.clips[i].tracks.length, c.tracks.length - 4);
+    assert.equal(player.clips[i].tracks.length, c.tracks.length - (c.name === 'Contact' ? 9 : 4));
     for (const track of c.tracks) {
       const n = track.getValueSize();
       const array = track.values;
@@ -140,4 +146,61 @@ test('independent glute motion and shape adjustment work while playback is froze
   m.refreshShape();
   assert.deepEqual(hip.bone.position, hip.rest);
   assert.ok(chest.bone.position.z > original.z + 0.018);
+});
+
+
+test('hand contact can be one-sided, bilateral and fully released', () => {
+  const m = character('Contact');
+  const c = m.contact;
+  assert.equal(c.surfaces.length, 3);
+  for (let i = 1; i <= 380; i++) {
+    m.update(1/60);
+    if (i === 60) assert.deepEqual(c.weights, [0,0,0]);
+    if (i === 130) {
+      assert.ok(c.weights[0] > 0.25);
+      assert.equal(c.weights[1], 0);
+    }
+    if (i === 240) {
+      assert.ok(c.weights.every(w => w > 0.65));
+      for (const mesh of c.surfaces) assert.deepEqual(mesh.morphTargetInfluences, c.weights);
+      const [a, b] = c.lobes.map(l => l.spring.bone);
+      assert.ok(a.scale.x < 1 && b.scale.x < 1);
+      assert.ok(a.position.x > 0 && b.position.x < 0);
+    }
+  }
+  assert.deepEqual(c.weights, [0,0,0]);
+});
+
+test('retargeted wrists keep arm lengths and do not drift during paused shape edits', () => {
+  const m = character('Contact');
+  for (let i = 0; i < 240; i++) m.update(1/60);
+  m.paused = true;
+  const arm = m.contact.hands[0].reach;
+  const lengths = [arm.elbow.position.length(), arm.hand.position.length()];
+  for (const size of [0.65, 1.45, 1]) {
+    m.settings.chest.size = size;
+    m.refreshShape();
+    const first = arm.hand.matrixWorld.clone();
+    for (let i = 0; i < 6; i++) m.refreshShape();
+    assert.deepEqual(arm.hand.matrixWorld, first);
+    assert.deepEqual([arm.elbow.position.length(), arm.hand.position.length()], lengths);
+    assert.ok(m.contact.lobes.every(l => l.depth > 0));
+  }
+  m.select(0);
+  for (let i = 0; i < 120; i++) m.update(1/60);
+  assert.deepEqual(m.contact.weights, [0,0,0]);
+});
+
+test('contact scrubbing overrides a fade, jumps to a stable pose and resumes', () => {
+  const m = character('Walk');
+  m.select(m.contactIndex);
+  m.seekContact(0.625);
+  assert.equal(m.paused, true);
+  assert.equal(m.active.size, 1);
+  assert.ok(m.contact.weights.every(v => v > 0.65));
+  m.seekContact(0);
+  assert.deepEqual(m.contact.weights, [0,0,0]);
+  m.paused = false;
+  m.update(0.05);
+  assert.ok(m.active.get(m.index).action.time > 0);
 });
