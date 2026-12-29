@@ -53,11 +53,13 @@ npm run dev
 | :---: | :---: | :---: |
 | ![单手先接触](docs/images/contact-first.jpg) | ![双手合压](docs/images/contact-hold.jpg) | ![松开后回弹](docs/images/contact-release.jpg) |
 
-求解器用掌根、指节和指端估计接触深度，分别计算两侧位移和相互挤压。前倾时还会检测肩膀到手肘的上臂内侧，接触后外缘向内压，离开后逐渐回弹。皮肤、衣料和包边共用五组局部变形。改变胸部大小后，网页会调整手腕目标并重新求解肘部角度。单独播放 GLB 时使用默认体型的烘焙动作。接触是局部近似，手指按组运动，极端姿势下仍可能有细小间隙或穿插。
+求解器用掌根、指节和指端估计接触深度，分别计算两侧位移和相互挤压。前倾时还会检测肩膀到手肘的上臂内侧，接触后外缘向内压，离开后逐渐回弹。皮肤、衣料和包边共用八组局部变形。改变胸部大小后，网页会调整手腕目标并重新求解肘部角度。单独播放 GLB 时使用默认体型的烘焙动作。接触是局部近似，手指按组运动，极端姿势下仍可能有细小间隙或穿插。
 
 ### 动作与镜头
 
 打开 `dist/human-puppet-sway.html`，或在本地地址后加 `?view=7&motion=Sway`。按 **F** 隐藏界面。16 秒循环中，角色前倾、移重和转肩，镜头正面俯拍，随动作推近和拉远，末段放慢。竖屏 9∶16 最接近预设构图。
+
+选 0.25× 慢放，观察约 2 秒、7 秒和 12 秒时的换边。上臂向内靠近时，受力一侧先向内移动，接触后将一部分位移传给另一侧。约 8 秒时双臂放开，中间的接触线回到原位。两侧同时受压时，形变更多分配到高度和厚度。求解器保持两个椭球代理各自的体积，网格表面的实际体积仍为近似值。
 
 | 想看什么 | 操作 |
 | --- | --- |
@@ -327,11 +329,13 @@ The default model retains the bob and facial texture. Two rings of triangles bri
 
 Open `dist/human-puppet-contact.html` or select **Contact** in the motion menu. Drag the timeline to freeze the 6.4-second loop. Inspect one-sided contact about a third of the way through and bilateral compression near the five-eighths mark. Orbit by dragging the background and press 继续 to resume.
 
-The solver samples the heel of the palm, knuckles and fingers. The two sides react separately and compress against each other. During Sway, contact along the inner upper arm compresses the outer edge and eases off as the arm moves away. Skin, fabric and trim share five local morph targets. The browser retargets wrists and elbows for the current body shape. Standalone GLB players use the baked default pose sequence. Grouped fingers and approximate contact can leave small gaps or intersections at extreme poses.
+The solver samples the heel of the palm, knuckles and fingers. The two sides react separately and compress against each other. During Sway, contact along the inner upper arm compresses the outer edge and eases off as the arm moves away. Skin, fabric and trim share eight local morph targets. The browser retargets wrists and elbows for the current body shape. Standalone GLB players use the baked default pose sequence. Grouped fingers and approximate contact can leave small gaps or intersections at extreme poses.
 
 ### Motion and camera
 
 Open `dist/human-puppet-sway.html` or append `?view=7&motion=Sway` to the local URL. Press **F** for a clean view. The 16-second loop follows a forward lean, weight shifts and shoulder turns from a high front angle. The camera pushes in and pulls back before the movement slows. Use a 9∶16 portrait window for the intended framing.
+
+At 0.25× speed, watch the pressure change sides near 2, 7 and 12 seconds. As one arm comes in, the near side shifts inward and moves its neighbour after contact. Both arms release around 8 seconds and the centre line returns. When both sides are constrained, more of the displacement goes into height and depth. The two ellipsoid proxies preserve their individual volumes. The skinned surface approximates that response.
 
 | Goal | Control |
 | --- | --- |

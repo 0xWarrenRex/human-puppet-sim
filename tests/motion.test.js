@@ -162,7 +162,7 @@ test('hand contact can be one-sided, bilateral and fully released', () => {
     }
     if (i === 240) {
       assert.ok(c.weights.every(w => w > 0.65));
-      for (const mesh of c.surfaces) assert.deepEqual(mesh.morphTargetInfluences, [...c.weights, ...c.armWeights]);
+      for (const mesh of c.surfaces) assert.deepEqual(mesh.morphTargetInfluences, [...c.weights, ...c.armWeights, ...c.shiftWeights, c.drape]);
       const [a, b] = c.lobes.map(l => l.spring.bone);
       assert.ok(a.scale.x < 1 && b.scale.x < 1);
       assert.ok(a.position.x > 0 && b.position.x < 0);
@@ -248,10 +248,10 @@ test('the neck is closed across material splits and uses one set of skinning dat
 test('Sway compresses the outer garment without palm contact and releases on return to Idle', () => {
   const m = character('Sway');
   const c = m.contact;
-  assert.ok(c.armWeights[0] > 0.4);
-  assert.ok(c.armWeights[0] > c.armWeights[1]);
+  assert.ok(c.armWeights[1] > 0.4);
+  assert.ok(c.armWeights[1] > c.armWeights[0]);
   assert.deepEqual(c.weights.slice(0,2), [0,0]);
-  assert.ok(c.lobes[0].spring.bone.position.x < c.lobes[0].spring.rest.x);
+  assert.ok(c.lobes[1].spring.bone.position.x > c.lobes[1].spring.rest.x);
   const peak = [0,0];
   for (let frame = 0; frame < 16*60; frame++) {
     m.update(1/60);
@@ -259,7 +259,7 @@ test('Sway compresses the outer garment without palm contact and releases on ret
       assert.ok(load >= 0 && load <= 1);
       peak[i] = Math.max(peak[i], load);
     }
-    for (const mesh of c.surfaces) assert.deepEqual(mesh.morphTargetInfluences.slice(3), c.armWeights);
+    for (const mesh of c.surfaces) assert.deepEqual(mesh.morphTargetInfluences.slice(3), [...c.armWeights, ...c.shiftWeights, c.drape]);
   }
   assert.ok(peak.every(load => load > 0.4));
   m.paused = true;
@@ -274,5 +274,54 @@ test('Sway compresses the outer garment without palm contact and releases on ret
   m.select(0);
   for (let i = 0; i < 120; i++) m.update(1/60);
   assert.deepEqual(c.armWeights, [0,0]);
+  m.dispose();
+});
+
+test('unilateral pressure moves both sides together, switches direction and releases', () => {
+  const m = character('Sway');
+  const c = m.contact;
+  const offsets = () => c.lobes.map(({spring}) => spring.bone.position.x - spring.rest.x);
+  for (let i = 1; i <= 12*60; i++) {
+    m.update(1/60);
+    for (const {spring, volume} of c.lobes) {
+      const {x,y,z} = spring.bone.scale;
+      assert.ok(Math.abs(x*y*z - volume) < 1e-6);
+      assert.ok(x > 0.82);
+    }
+    if (i === 2*60 || i === 12*60) {
+      const [a,b] = offsets();
+      assert.ok(a < -0.012 && b < -0.006);
+      assert.ok(c.shiftWeights[1] > 0.6);
+    }
+    if (i === 7*60) {
+      const [a,b] = offsets();
+      assert.ok(a > 0.006 && b > 0.012);
+      assert.ok(c.shiftWeights[0] > 0.6);
+    }
+    if (i === 8*60) {
+      assert.ok(offsets().every(x => Math.abs(x) < 0.002));
+      assert.equal(c.overlap, 0);
+    }
+  }
+  m.select(0);
+  for (let i = 0; i < 120; i++) m.update(1/60);
+  assert.equal(c.drape, 0);
+  assert.deepEqual(c.shiftWeights, [0,0]);
+  m.dispose();
+});
+
+test('shape changes preserve each proxy volume during two-sided contact', () => {
+  const m = character('Contact');
+  m.seekContact(0.625);
+  for (const size of [0.65, 1, 1.45]) {
+    m.settings.chest.size = size;
+    m.refreshShape();
+    const d = size - 1;
+    const volume = (1+0.64*d)*(1+0.44*d)*(1+0.58*d);
+    for (const {spring} of m.contact.lobes) {
+      const {x,y,z} = spring.bone.scale;
+      assert.ok(Math.abs(x*y*z - volume) < 1e-6);
+    }
+  }
   m.dispose();
 });

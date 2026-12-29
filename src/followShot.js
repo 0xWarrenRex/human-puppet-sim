@@ -31,7 +31,7 @@ export function followShot(camera, target, mask, time) {
   const distance = height * 0.5 / Math.tan(MathUtils.degToRad(camera.fov / 2));
   camera.rotation.set(-MathUtils.degToRad(pitch - 10), 0, 0);
   // Keep the same vertical framing on wide screens. Leave room for the HUD.
-  const y = (top + width * 0.79) / 360;
+  const y = (top + width * 0.79) / 360 + 0.043 * MathUtils.smoothstep(102 - width, 0, 26);
   offset.set((x - 101) / 360 * height, (0.5 - y) * height, -distance);
   camera.position.copy(head).sub(offset.applyQuaternion(camera.quaternion));
   target.copy(camera.position).add(offset.set(0,0,-distance).applyQuaternion(camera.quaternion));

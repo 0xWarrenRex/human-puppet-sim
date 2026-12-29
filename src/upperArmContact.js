@@ -34,15 +34,15 @@ export class UpperArmContact {
 
     const bone = spring.bone;
     const amount = this.load * (1.15 - 0.3 * support);
-    bone.position.x -= side * 0.022 * amount;
+    bone.position.x -= side * 0.024 * amount;
     bone.position.y -= 0.004 * amount;
     bone.position.z += 0.009 * amount;
-    bone.scale.x *= 1 - 0.066 * amount;
-    bone.scale.y *= 1 + 0.045 * amount;
-    bone.scale.z *= 1 + 0.052 * amount;
+    bone.scale.x *= 1 - 0.026 * amount;
+    bone.scale.y *= 1 + 0.012 * amount;
+    bone.scale.z *= 1 + 0.014 * amount;
     // The tissue yields first. Rotate the shoulder to resolve excess travel
     // without lengthening the upper arm or changing the forearm direction.
-    const excess = Math.max(0, depth - amount * 0.032);
+    const excess = Math.max(0, depth - amount * 0.027);
     if (excess > 0) reach.deflect(chest, Math.min(0.108, excess / t));
     return this.load;
   }

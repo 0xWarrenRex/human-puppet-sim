@@ -24,6 +24,7 @@ export class MotionPlayer {
       this.clips = this.clips.map(c => new AnimationClip(c.name, c.duration,
         c.tracks.filter(track => !baked.has(track.name)), c.blendMode));
     }
+    this.swayIndex = this.clips.findIndex(c => c.name === 'Sway');
     this.contactIndex = this.clips.findIndex(c => c.name === 'Contact');
     this.mixer = new AnimationMixer(root);
     this.active = new Map();
@@ -88,7 +89,8 @@ export class MotionPlayer {
 
   solveContact(dt) {
     const weight = this.active.get(this.contactIndex)?.action.getEffectiveWeight() || 0;
-    this.contact?.solve(dt, this.settings.chest, weight);
+    const sway = this.active.get(this.swayIndex)?.action.getEffectiveWeight() || 0;
+    this.contact?.solve(dt, this.settings.chest, weight, sway);
   }
 
   refreshShape() {
