@@ -1,14 +1,14 @@
 # 人体布偶模拟 · Human Puppet Simulation
 
-基于 Three.js 的实时人体布偶模拟。切换待机、行走、小跳、前倾摆动和手部接触，调节体型与弹性，或用跟拍镜头观察动作。还可以试穿 100 款丝袜，拉扯布料、撕开织纹，观察液滴汇流和湿痕。
+基于 Three.js 的实时人体布偶模拟。切换待机、行走、力量猫步、小跳、前倾摆动和手部接触，调节体型与弹性，或用跟拍镜头观察动作。还可以试穿 100 款丝袜，拉扯布料、撕开织纹，观察液滴汇流和湿痕。
 
-A real-time human puppet simulator built with Three.js. Switch between five looping motions, adjust body shape and spring response, and follow the character with a moving camera. Try 100 hosiery styles, stretch and tear the fabric, and watch droplets merge and leave wet trails.
+A real-time human puppet simulator built with Three.js. Switch between six looping motions, adjust body shape and spring response, and follow the character with a moving camera. Try 100 hosiery styles, stretch and tear the fabric, and watch droplets merge and leave wet trails.
 
 **[手部接触](#手部接触) · [Hand contact](#hand-contact) · [动作与镜头](#动作与镜头) · [Motion and camera](#motion-and-camera) · [破洞特写](#织纹和破洞特写) · [Tear detail](#knit-and-tear-detail) · [液体演示](#液滴与湿痕) · [Liquid flow](#liquid-flow) · [中文说明](#中文说明) · [English](#english) · [插件集成](#插件集成示例) · [Plugin usage](#plugin-usage)**
 
-| 待机 · Idle | 行走 · Walk | 前倾跟拍 · Sway |
-| :---: | :---: | :---: |
-| ![站立待机](docs/images/idle.jpg) | ![侧面步态](docs/images/walk.jpg) | ![俯拍视角与动态马赛克](docs/images/sway.jpg) |
+| 待机 · Idle | 行走 · Walk | 力量猫步 · Catwalk | 前倾跟拍 · Sway |
+| :---: | :---: | :---: | :---: |
+| ![站立待机](docs/images/idle.jpg) | ![侧面步态](docs/images/walk.jpg) | ![力量猫步正面落脚](docs/images/catwalk.jpg) | ![俯拍视角与动态马赛克](docs/images/sway.jpg) |
 
 | 纵向丝光 · Satin sheen | 浇注分流 · Rivulets | 吸收与破口 · Stained knit |
 | :---: | :---: | :---: |
@@ -57,6 +57,8 @@ npm run dev
 
 ### 动作与镜头
 
+**力量猫步**　打开 `dist/human-puppet-catwalk.html`，或从动作菜单选择「力量猫步 · Catwalk」。默认每分钟 125 步，左右各一步用时 0.96 秒。正面看落脚沿中线、肩髋反向转动，侧面看前腿伸展、着地缓冲和后脚蹬离。走路与猫步切换时保留当前支撑脚。动作原地循环，使用内置角色的平底脚型。
+
 **行走**　打开 `dist/human-puppet-walk.html` 或选择 VIEW 06 和「原地行走」。切到 0.5×，拖动背景从侧面观察脚跟着地、重心移到前脚掌、脚趾弯曲蹬离。正面可以看到骨盆与肩带反向转动，肘、腕和手指稍后跟上。步态在制作动作时按两段腿骨和脚底网格求解，播放时原地循环，地面保持水平。
 
 打开 `dist/human-puppet-sway.html`，或在本地地址后加 `?view=7&motion=Sway`。按 **F** 隐藏界面。16 秒循环中，角色前倾、移重和转肩，镜头正面俯拍，随动作推近和拉远，末段放慢。竖屏 9∶16 最接近预设构图。
@@ -71,13 +73,13 @@ npm run dev
 
 | 想看什么 | 操作 |
 | --- | --- |
-| 全身步态与落地 | 打开 `human-puppet-motion.html` 或选 VIEW 06，在顶部选择站立待机、原地行走或原地小跳 |
+| 全身步态与落地 | 打开 `human-puppet-motion.html` 或选 VIEW 06，在顶部选择站立待机、原地行走、力量猫步或原地小跳 |
 | 胸部与臀部动态 | 在「体型与动态」分别调整大小（65%–145%）、幅度、支撑和阻尼。幅度降到 0 可关闭该部位的回弹。点「恢复默认」重置两组参数 |
 | 检查局部变形 | 打开 `human-puppet-upper.html` 或选 VIEW 07，拖动背景绕到侧面或背面。可暂停后调大小，或选 0.5×、0.25× 慢放。暂停只冻结角色与跟拍镜头，丝袜交互仍然可用 |
 | 切换跟拍 | 选「前倾摆动」或 VIEW 08 开启跟拍。选 VIEW 06 或 07 保持当前动作并恢复自由镜头 |
 | 调整遮挡 | 右上角「头部动态马赛克」控制开关、轮廓外扩和横向格数。遮罩在网页渲染时逐帧采样，净屏时也会保留。单独打开 GLB 时不包含遮罩 |
 
-内置角色有 59 根骨骼和 5 个循环动作。皮肤、衣料与包边各自使用独立的 PBR 材质，接缝共享蒙皮权重。衣物与身体连在同一表面。四根局部骨骼根据躯干和骨盆的加速度计算回弹。GLB 内保存默认回弹轨道，网页加载后用实时求解替换。自定义模型可播放自带动作，体型、跟拍和遮罩需要对应的骨骼标记。
+内置角色有 59 根骨骼和 6 个循环动作。皮肤、衣料与包边各自使用独立的 PBR 材质，接缝共享蒙皮权重。衣物与身体连在同一表面。四根局部骨骼根据躯干和骨盆的加速度计算回弹。GLB 内保存默认回弹轨道，网页加载后用实时求解替换。自定义模型可播放自带动作，体型、跟拍和遮罩需要对应的骨骼标记。
 
 ### 织纹和破洞特写
 
@@ -341,6 +343,8 @@ The solver samples the heel of the palm, knuckles and fingers. The two sides rea
 
 ### Motion and camera
 
+**Power catwalk**　Open `dist/human-puppet-catwalk.html` or select **力量猫步 · Catwalk**. The in-place loop takes 0.96 seconds for two steps at 125 steps per minute. From the front, watch the feet land near the centre line as the shoulders and hips counter-rotate. From the side, watch the leading leg extend, cushion the landing and push off. Switching between Walk and Catwalk preserves the supporting foot. Both use the character’s flat feet.
+
 **Walking**　Open `dist/human-puppet-walk.html` or select VIEW 06 and Walk. At 0.5× speed, orbit to the side to watch heel strike, weight transfer and toe-off. From the front, watch the pelvis and shoulders counter-rotate as the elbows, wrists and fingers follow. The baked gait uses two-link leg IK and the sole mesh for an in-place loop on level ground.
 
 Open `dist/human-puppet-sway.html` or append `?view=7&motion=Sway` to the local URL. Press **F** for a clean view. The 16-second loop follows a forward lean, weight shifts and shoulder turns from a high front angle. The camera pushes in and pulls back before the movement slows. Use a 9∶16 portrait window for the intended framing.
@@ -355,13 +359,13 @@ At 0.25× speed, watch the pressure change sides near 2, 7 and 12 seconds. As on
 
 | Goal | Control |
 | --- | --- |
-| Check gait and landing | Open `human-puppet-motion.html` or VIEW 06. Select Idle, Walk or Jump. All clips loop in place. |
+| Check gait and landing | Open `human-puppet-motion.html` or VIEW 06. Select Idle, Walk, Catwalk or Jump. All clips loop in place. |
 | Adjust shape and motion | Under 体型与动态, set size (65%–145%), strength, support and damping independently for the chest and glutes. Zero strength disables the selected response. 恢复默认 resets both groups. |
 | Inspect deformation | Open `human-puppet-upper.html` or VIEW 07 and orbit to the side or back. Pause to edit size or use 0.5× and 0.25× playback. Pausing freezes the character and follow camera while keeping the fabric interactive. |
 | Switch cameras | Sway or VIEW 08 starts the follow shot. VIEW 06 and 07 restore manual control while keeping the current clip. |
 | Adjust head masking | Open 头部动态马赛克 in the inspector to adjust coverage and grid width. The browser samples a moving screen-space mosaic even in clean view. A standalone GLB viewer will show the unmasked model. |
 
-The character uses 59 joints and five looping clips. Skin, fabric and piping have separate PBR materials and matching weights along shared seams. The garment forms part of the body surface. Four secondary joints respond to chest and pelvis acceleration. The browser replaces their baked GLB tracks with live simulation. Uploaded models can play their own clips. Shape controls, the follow camera and the mask depend on the bundled rig metadata.
+The character uses 59 joints and six looping clips. Skin, fabric and piping have separate PBR materials and matching weights along shared seams. The garment forms part of the body surface. Four secondary joints respond to chest and pelvis acceleration. The browser replaces their baked GLB tracks with live simulation. Uploaded models can play their own clips. Shape controls, the follow camera and the mask depend on the bundled rig metadata.
 
 ### Knit and tear detail
 

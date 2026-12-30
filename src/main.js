@@ -418,7 +418,10 @@ function syncPlayback() {
 clipSelect.addEventListener('change', () => {
   motion.select(clipSelect.selectedIndex);
   if (motion.index === swayIndex) setView(7);
-  else if (following || motion.clips[motion.index].name === 'Contact') setView(6);
+  else if (motion.clips[motion.index].name === 'Catwalk') {
+    // Preserve a manually chosen full-body angle for gait comparisons.
+    if (!document.querySelector('#views [data-view="5"].active')) setView(5);
+  } else if (following || motion.clips[motion.index].name === 'Contact') setView(6);
   syncPlayback();
   clipSelect.blur();
 });
@@ -464,7 +467,7 @@ function mountMotion(root) {
       input.oninput();
     }
   };
-  const labels = new Map([['Idle', '站立待机 · Idle'], ['Walk', '原地行走 · Walk'], ['Jump', '原地小跳 · Jump'], ['Sway', '前倾摆动 · Sway'], ['Contact', '手部接触 · Contact']]);
+  const labels = new Map([['Idle', '站立待机 · Idle'], ['Walk', '原地行走 · Walk'], ['Catwalk', '力量猫步 · Catwalk'], ['Jump', '原地小跳 · Jump'], ['Sway', '前倾摆动 · Sway'], ['Contact', '手部接触 · Contact']]);
   clipSelect.replaceChildren(...motion.clips.map((c, i) =>
     new Option(labels.get(c.name) || c.name || '动画 ' + (i + 1), String(i))));
   clipSelect.selectedIndex = motion.index;
@@ -1185,7 +1188,7 @@ function runTest(kind) {
 // ------------------------------------------------------------------ initial load & animation loop
 loadModelFromUrl(DEFAULT_MODEL_URL, '默认模型', false, 'glb').then((ok) => {
   if (ok) {
-    setView(+(qs.get('view') || 0), true);
+    setView(+(qs.get('view') ?? (qs.get('motion') === 'Catwalk' ? 5 : 0)), true);
     if (following && qs.has('frame')) {
       motion.seekSwayFrame(Number(qs.get('frame')));
       syncPlayback();

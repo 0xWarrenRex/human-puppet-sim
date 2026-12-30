@@ -40,10 +40,21 @@ export class MotionPlayer {
     if (!this.clips[index] || this.index === index) return;
     this.paused = false;
     this.fade = this.index < 0 ? 1 : 0;
+    const previous = this.index;
     this.index = index;
     if (!this.active.has(index)) {
       const action = this.mixer.clipAction(this.clips[index]).reset().setEffectiveWeight(0).play();
       this.active.set(index, { action });
+    }
+    for (const { action } of this.active.values()) action.setEffectiveTimeScale(1);
+    // Both gaits start on the same heel strike. Match the supporting foot
+    // and keep both phases together through the fade, even on quick reversals.
+    const from = this.clips[previous], to = this.clips[index];
+    if ((from?.name === 'Walk' && to.name === 'Catwalk') ||
+        (from?.name === 'Catwalk' && to.name === 'Walk')) {
+      const outgoing = this.active.get(previous).action;
+      this.active.get(index).action.time = outgoing.time * to.duration / from.duration;
+      outgoing.setEffectiveTimeScale(from.duration / to.duration);
     }
     for (const entry of this.active.values()) entry.from = entry.action.getEffectiveWeight();
     if (this.fade === 1) this.update(0);

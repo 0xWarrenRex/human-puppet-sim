@@ -72,7 +72,7 @@ test('skin, trim and fabric share seam weights and all four spring joints', () =
 
 test('baked clips loop and the live solver replaces their spring tracks', () => {
   const player = character('Walk');
-  assert.deepEqual(player.clips.map(c => c.name), ['Idle', 'Walk', 'Jump', 'Sway', 'Contact']);
+  assert.deepEqual(player.clips.map(c => c.name), ['Idle', 'Walk', 'Jump', 'Sway', 'Contact', 'Catwalk']);
   for (const [i, c] of player.root.animations.entries()) {
     assert.equal(player.clips[i].tracks.length, c.tracks.length - (['Sway', 'Contact'].includes(c.name) ? 11 : 6));
     for (const track of c.tracks) {
@@ -532,5 +532,72 @@ test('finger fitting follows pressure, respects limb length and releases without
     m.refreshShape();
     assert.deepEqual(joints.map(b => b.quaternion.toArray()), pose);
   }
+  m.dispose();
+});
+
+test('Catwalk plants on a narrow line and clears the support foot during the pass', async () => {
+  const m = await skinnedCharacter('Catwalk');
+  const skin = m.root.getObjectByName('Body_Skin');
+  const pos = skin.geometry.attributes.position;
+  const soles = [[], []], p = new Vector3();
+  for (let i = 0; i < pos.count; i++) {
+    if (pos.getY(i) < 0.09) soles[Number(pos.getX(i) < 0)].push(i);
+  }
+  const joint = name => m.root.getObjectByName(name);
+  const duration = m.clips[m.index].duration;
+  assert.ok(duration < m.clips.find(c => c.name === 'Walk').duration);
+  const head = joint('Head').quaternion.clone();
+  for (let frame = 0; frame < 120; frame++) {
+    const passing = frame === 30 || frame === 90;
+    const feet = soles.map(ids => {
+      const points = [];
+      let y = Infinity;
+      for (const id of ids) {
+        skin.getVertexPosition(id, p).applyMatrix4(skin.matrixWorld);
+        y = Math.min(y, p.y);
+        if (passing) points.push(p.clone());
+      }
+      return { y, points };
+    });
+    assert.ok(Math.abs(Math.min(feet[0].y, feet[1].y)) < 0.0005);
+    if (frame === 0 || frame === 60) {
+      const left = joint('Foot_L').matrixWorld.elements;
+      const right = joint('Foot_R').matrixWorld.elements;
+      assert.ok(Math.abs(left[12] - right[12]) < 0.015);
+      assert.ok(Math.abs(left[14] - right[14]) > 0.5);
+      const armLead = joint('Hand_L').matrixWorld.elements[14] - joint('Hand_R').matrixWorld.elements[14];
+      assert.ok((left[14] - right[14]) * armLead < 0);
+    }
+    if (passing) {
+      // The toe and instep overlap in front view at different heights.
+      // Check actual skinned samples in 3D at the closest part of the stride.
+      let clearance = Infinity;
+      for (const a of feet[0].points) {
+        for (const b of feet[1].points) clearance = Math.min(clearance, a.distanceToSquared(b));
+      }
+      assert.ok(clearance > 0.008 ** 2);
+      assert.ok(feet[Number(frame === 30)].y > 0.025);
+    }
+    assert.ok(head.angleTo(joint('Head').quaternion) < 0.15);
+    m.update(duration / 120);
+  }
+  m.dispose();
+});
+
+test('changing between Walk and Catwalk preserves gait phase even if a fade reverses', () => {
+  const m = character('Walk');
+  const phase = i => m.active.get(i).action.time / m.clips[i].duration;
+  const walk = m.index, cat = m.clips.findIndex(c => c.name === 'Catwalk');
+  for (let frame = 0; frame < 42; frame++) m.update(1/60);
+  for (const i of [cat, walk, cat]) {
+    m.select(i);
+    for (let frame = 0; frame < 11; frame++) {
+      assert.ok(Math.abs(phase(walk) - phase(cat)) < 1e-6);
+      m.update(1/60);
+    }
+  }
+  for (let frame = 0; frame < 12; frame++) m.update(1/60);
+  assert.equal(m.active.size, 1);
+  assert.equal(m.active.get(cat).action.getEffectiveTimeScale(), 1);
   m.dispose();
 });
