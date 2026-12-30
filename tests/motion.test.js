@@ -601,3 +601,38 @@ test('changing between Walk and Catwalk preserves gait phase even if a fade reve
   assert.equal(m.active.get(cat).action.getEffectiveTimeScale(), 1);
   m.dispose();
 });
+
+test('Catwalk transfers weight through the waist and leads the hands with the shoulders', () => {
+  const m = character('Catwalk');
+  const steps = 120;
+  const dt = m.clips[m.index].duration / steps;
+  const at = name => m.root.getObjectByName(name).matrixWorld.elements;
+  const across = (name, axis) => at(name + '_L')[axis] - at(name + '_R')[axis];
+  const chain = ['UpperArm', 'Forearm', 'Hand', 'Middle_3'];
+  const swing = chain.map(() => []);
+  for (let i = 0; i < steps; i++) {
+    // The planted hip rises while the same shoulder drops. The lumbar
+    // bend keeps the upper body from translating rigidly with the hips.
+    if (i === 30 || i === 90) {
+      const side = i === 30 ? 1 : -1;
+      const shift = side * at('Hips')[12];
+      assert.ok(shift > 0.028 && shift < 0.05);
+      assert.ok(side * across('Thigh', 13) > 0.015);
+      assert.ok(side * across('UpperArm', 13) < -0.018);
+      assert.ok(Math.abs(at('Chest')[12]) < shift * 0.55);
+      assert.ok(Math.abs(at('Head')[12]) < shift * 0.75);
+    }
+    chain.forEach((name, j) => swing[j].push(across(name, 14)));
+    m.update(dt);
+  }
+  // Compare the opposing arms to cancel torso translation. Distal
+  // joints must reverse later on both halves of a stride.
+  for (const sign of [1, -1]) {
+    const peaks = swing.map(values => values.indexOf(sign * Math.max(...values.map(v => sign * v))));
+    for (let j = 1; j < peaks.length; j++) {
+      const lag = (peaks[j] - peaks[j - 1] + steps) % steps;
+      assert.ok(lag > 0 && lag <= 6, chain[j] + ' lag ' + lag);
+    }
+  }
+  m.dispose();
+});

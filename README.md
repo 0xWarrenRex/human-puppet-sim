@@ -57,7 +57,7 @@ npm run dev
 
 ### 动作与镜头
 
-**力量猫步**　打开 `dist/human-puppet-catwalk.html`，或从动作菜单选择「力量猫步 · Catwalk」。默认每分钟 125 步，左右各一步用时 0.96 秒。正面看落脚沿中线、肩髋反向转动，侧面看前腿伸展、着地缓冲和后脚蹬离。走路与猫步切换时保留当前支撑脚。动作原地循环，使用内置角色的平底脚型。
+**力量猫步**　打开 `dist/human-puppet-catwalk.html`，或从动作菜单选择「力量猫步 · Catwalk」。默认每分钟 125 步，左右各一步用时 0.96 秒。切到 0.5×，从正面看左脚承重时左髋抬高、左肩下沉，腰背侧弯让头部保持稳定。换脚后左右对调。从侧面看前腿伸展、着地缓冲和后脚蹬离。摆臂换向时，肩膀先转，手肘、手腕和指尖依次跟上。走路与猫步切换时保留当前支撑脚。动作原地循环，使用内置角色的平底脚型。
 
 **行走**　打开 `dist/human-puppet-walk.html` 或选择 VIEW 06 和「原地行走」。切到 0.5×，拖动背景从侧面观察脚跟着地、重心移到前脚掌、脚趾弯曲蹬离。正面可以看到骨盆与肩带反向转动，肘、腕和手指稍后跟上。步态在制作动作时按两段腿骨和脚底网格求解，播放时原地循环，地面保持水平。
 
@@ -343,7 +343,7 @@ The solver samples the heel of the palm, knuckles and fingers. The two sides rea
 
 ### Motion and camera
 
-**Power catwalk**　Open `dist/human-puppet-catwalk.html` or select **力量猫步 · Catwalk**. The in-place loop takes 0.96 seconds for two steps at 125 steps per minute. From the front, watch the feet land near the centre line as the shoulders and hips counter-rotate. From the side, watch the leading leg extend, cushion the landing and push off. Switching between Walk and Catwalk preserves the supporting foot. Both use the character’s flat feet.
+**Power catwalk**　Open `dist/human-puppet-catwalk.html` or select **力量猫步 · Catwalk**. The in-place loop takes 0.96 seconds for two steps at 125 steps per minute. At 0.5× speed, watch the left hip rise and the left shoulder drop as the left foot takes the weight. The waist bends to keep the head steady. The pattern reverses on the next step. From the side, watch the leading leg extend, cushion the landing and push off. The shoulders reverse first, followed by the elbows, wrists and fingertips. Switching between Walk and Catwalk preserves the supporting foot. Both use the character’s flat feet.
 
 **Walking**　Open `dist/human-puppet-walk.html` or select VIEW 06 and Walk. At 0.5× speed, orbit to the side to watch heel strike, weight transfer and toe-off. From the front, watch the pelvis and shoulders counter-rotate as the elbows, wrists and fingers follow. The baked gait uses two-link leg IK and the sole mesh for an in-place loop on level ground.
 
