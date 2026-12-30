@@ -65,7 +65,7 @@ npm run dev
 
 选 0.25× 慢放，观察约 2 秒、7 秒和 12 秒时的换边。上臂向内靠近时，受力一侧先向内移动，接触后将一部分位移传给另一侧。约 8 秒时双臂放开，中间的接触线回到原位。两侧同时受压时，形变更多分配到高度和厚度。求解器保持两个椭球代理各自的体积，网格表面的实际体积仍为近似值。
 
-**柔软度**　在「体型与动态 → 胸部」调节柔软度（0%–100%，默认 68%）。前倾时数值越大，下垂和前移越明显，松开后回弹也更慢。两侧分别响应上臂和手掌的压力。支撑控制承托强度，阻尼控制余振衰减。可以在 7 秒处暂停，对比 0% 和 100%，再慢放到 8 秒观察松开过程。柔软度设为 0% 仍保留基础碰撞。上衣前片随前倾和两侧受力变形，褶皱由预设形变驱动。
+**柔软度**　在「体型与动态 → 胸部」调节柔软度（0%–100%，默认 68%）。前倾时数值越大，下垂和前移越明显，松开后回弹也更慢。两侧分别响应上臂和手掌的压力。支撑控制承托强度，阻尼控制余振衰减。可以在 7 秒处暂停，对比 0% 和 100%，再慢放到 8 秒观察松开过程。柔软度设为 0% 仍保留基础碰撞。上衣腹部顺着腰身贴合，前倾或两侧受力时才出现轻微的动态牵拉。
 
 **逐帧查看**　打开 `dist/human-puppet-frame.html` 会暂停在 9.37 秒。也可以在前倾摆动中拖动进度条，聚焦滑块后用左右方向键逐帧查看。按「继续」恢复播放。
 
@@ -351,7 +351,7 @@ Open `dist/human-puppet-sway.html` or append `?view=7&motion=Sway` to the local 
 
 At 0.25× speed, watch the pressure change sides near 2, 7 and 12 seconds. As one arm comes in, the near side shifts inward and moves its neighbour after contact. Both arms release around 8 seconds and the centre line returns. When both sides are constrained, more of the displacement goes into height and depth. The two ellipsoid proxies preserve their individual volumes. The skinned surface approximates that response.
 
-**Softness**　Open 体型与动态 → 胸部 and adjust 柔软度 from 0% to 100% (default 68%). Higher values increase downward and forward travel during a lean and slow the return after release. Each side responds separately to arm and palm pressure. Support resists movement, while damping controls how quickly oscillations fade. Pause at 7 seconds to compare the two extremes, then play through 8 seconds in slow motion. Basic collisions remain active at 0%. The top uses authored folds driven by lean and pressure on each side.
+**Softness**　Open 体型与动态 → 胸部 and adjust 柔软度 from 0% to 100% (default 68%). Higher values increase downward and forward travel during a lean and slow the return after release. Each side responds separately to arm and palm pressure. Support resists movement, while damping controls how quickly oscillations fade. Pause at 7 seconds to compare the two extremes, then play through 8 seconds in slow motion. Basic collisions remain active at 0%. The front panel follows the waist, with subtle fabric tension during a lean or pressure from either side.
 
 **Frame inspection**　Open `dist/human-puppet-frame.html` to pause at 9.37 seconds. Drag the Sway timeline to pause, then use the arrow keys while the slider has focus to step one frame at a time. Press 继续 to resume.
 

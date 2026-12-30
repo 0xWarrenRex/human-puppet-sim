@@ -636,3 +636,33 @@ test('Catwalk transfers weight through the waist and leads the hands with the sh
   }
   m.dispose();
 });
+
+test('the jersey follows a smooth abdominal contour through a full catwalk stride', async () => {
+  const m = await skinnedCharacter('Catwalk');
+  const jersey = m.root.getObjectByName('Midnight_Jersey');
+  const { position } = jersey.geometry.attributes;
+  // Follow the same 20 mm strip of fabric through the turn. Slice it into
+  // 13 mm bands in the rest pose so rotation cannot move samples between bands.
+  const bands = Array.from({ length: 12 }, () => []);
+  for (let i = 0; i < position.count; i++) {
+    if (Math.abs(position.getX(i)) > 0.01 || position.getZ(i) < 0.05) continue;
+    const index = Math.floor((position.getY(i) - 1) / 0.013);
+    bands[index]?.push(i);
+  }
+  assert.ok(bands.every(ids => ids.length > 0));
+  const p = new Vector3();
+  for (let frame = 0; frame < 120; frame++) {
+    const depth = bands.map(ids => {
+      let total = 0;
+      for (const i of ids) total += jersey.getVertexPosition(i, p).applyMatrix4(jersey.matrixWorld).z;
+      return total / ids.length;
+    });
+    // Reject short ridges over 1 mm while allowing the natural waist curve.
+    for (let i = 1; i < depth.length - 1; i++) {
+      const baseline = (depth[i - 1] + depth[i + 1]) / 2;
+      assert.ok(Math.abs(depth[i] - baseline) < 0.001, 'frame ' + frame + ', band ' + i);
+    }
+    m.update(m.clips[m.index].duration / 120);
+  }
+  m.dispose();
+});
