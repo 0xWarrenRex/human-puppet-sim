@@ -637,27 +637,52 @@ test('Catwalk transfers weight through the waist and leads the hands with the sh
   m.dispose();
 });
 
-test('the jersey follows a smooth abdominal contour through a full catwalk stride', async () => {
-  const m = await skinnedCharacter('Catwalk');
-  const jersey = m.root.getObjectByName('Midnight_Jersey');
-  const { position } = jersey.geometry.attributes;
-  // Follow the same 20 mm strip of fabric through the turn. Slice it into
-  // 13 mm bands in the rest pose so rotation cannot move samples between bands.
-  const bands = Array.from({ length: 12 }, () => []);
-  for (let i = 0; i < position.count; i++) {
-    if (Math.abs(position.getX(i)) > 0.01 || position.getZ(i) < 0.05) continue;
-    const index = Math.floor((position.getY(i) - 1) / 0.013);
-    bands[index]?.push(i);
+test('the original navy two-piece and its trim leave the waist uncovered', () => {
+  for (const [name, color] of [
+    ['Midnight_Jersey', [0.021, 0.043, 0.091, 1]],
+    ['Cobalt_Piping', [0.138, 0.31, 0.45, 1]],
+  ]) {
+    const mesh = asset.meshes.find(m => m.name === name).primitives[0];
+    assert.deepEqual(asset.materials[mesh.material].pbrMetallicRoughness.baseColorFactor, color);
+    const pos = values(mesh.attributes.POSITION);
+    const indices = values(mesh.indices);
+    const upper = i => pos[3 * i + 1] > 1.16;
+    const pieces = new Set();
+    for (let i = 0; i < indices.length; i += 3) {
+      const top = upper(indices[i]);
+      pieces.add(top);
+      for (let k = i; k < i + 3; k++) {
+        const y = pos[3 * indices[k] + 1];
+        assert.ok(top ? y > 1.16 : y < 1.05, name + ' crosses the waist');
+      }
+    }
+    assert.equal(pieces.size, 2);
   }
-  assert.ok(bands.every(ids => ids.length > 0));
+});
+
+test('the exposed abdomen bends smoothly through a full catwalk stride', async () => {
+  const m = await skinnedCharacter('Catwalk');
+  const skin = m.root.getObjectByName('Body_Skin');
+  const { position } = skin.geometry.attributes;
+  // Track two strips either side of the navel in the rest pose. Give each
+  // side equal weight so the torso turn cancels even on an asymmetric mesh.
+  const bands = Array.from({ length: 12 }, () => [[], []]);
+  for (let i = 0; i < position.count; i++) {
+    const x = position.getX(i);
+    if (Math.abs(Math.abs(x) - 0.029) > 0.006 || position.getZ(i) < 0.05) continue;
+    const index = Math.floor((position.getY(i) - 1) / 0.013);
+    bands[index]?.[Number(x > 0)].push(i);
+  }
+  assert.ok(bands.flat().every(ids => ids.length > 0));
   const p = new Vector3();
+  const displacement = ids => {
+    let total = 0;
+    for (const i of ids) total += skin.getVertexPosition(i, p).applyMatrix4(skin.matrixWorld).z - position.getZ(i);
+    return total / ids.length;
+  };
   for (let frame = 0; frame < 120; frame++) {
-    const depth = bands.map(ids => {
-      let total = 0;
-      for (const i of ids) total += jersey.getVertexPosition(i, p).applyMatrix4(jersey.matrixWorld).z;
-      return total / ids.length;
-    });
-    // Reject short ridges over 1 mm while allowing the natural waist curve.
+    const depth = bands.map(([l, r]) => (displacement(l) + displacement(r)) / 2);
+    // The animation must not introduce short ridges over 1 mm.
     for (let i = 1; i < depth.length - 1; i++) {
       const baseline = (depth[i - 1] + depth[i + 1]) / 2;
       assert.ok(Math.abs(depth[i] - baseline) < 0.001, 'frame ' + frame + ', band ' + i);
