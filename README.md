@@ -35,7 +35,7 @@ npm run dev
 
 | 任务 | 命令 | 结果 |
 | --- | --- | --- |
-| 离线体验 | `npm run portable` | 打开 `dist/human-puppet-detail.html` 看破洞特写，`dist/human-puppet-ink.html` 看白丝浇墨，`dist/human-puppet-liquid.html` 看清水滴落，`dist/human-puppet-sim.html` 进入常规版。动作演示见下方，八个文件均可独立运行 |
+| 离线体验 | `npm run portable` | 打开 `dist/human-puppet-detail.html` 看破洞特写，`dist/human-puppet-ink.html` 看白丝浇墨，`dist/human-puppet-liquid.html` 看清水滴落，`dist/human-puppet-sim.html` 进入常规版。动作演示见下方，每个 HTML 文件均可独立运行 |
 | 部署网站 | `npm run build` | 将整个 `dist/` 放到静态服务器，或用 `npm run preview` 在本地预览 |
 | 回归测试 | `npm test` | 验证布面碰撞、撕裂与回弹、预设、液滴汇合、湿痕和脱落 |
 
@@ -53,9 +53,11 @@ npm run dev
 | :---: | :---: | :---: |
 | ![单手先接触](docs/images/contact-first.jpg) | ![双手合压](docs/images/contact-hold.jpg) | ![松开后回弹](docs/images/contact-release.jpg) |
 
-求解器用掌根、指节和指端估计接触深度，分别计算两侧位移和相互挤压。前倾时还会检测肩膀到手肘的上臂内侧，接触后外缘向内压，离开后逐渐回弹。皮肤、衣料和包边共用八组局部变形。改变胸部大小后，网页会调整手腕目标并重新求解肘部角度。单独播放 GLB 时使用默认体型的烘焙动作。接触是局部近似，手指按组运动，极端姿势下仍可能有细小间隙或穿插。
+求解器用掌根、指节和指端估计接触深度，分别计算两侧位移和相互挤压。前倾时还会检测肩膀到手肘的上臂内侧，接触后外缘向内压，离开后逐渐回弹。皮肤、衣料和包边共用八组局部变形。改变胸部大小后，网页会调整手腕目标并重新求解肘部角度。单独播放 GLB 时使用默认体型的烘焙动作。每根手指都有三节独立蒙皮骨骼，拇指单独做对掌。网页会按每根手指与衣料表面的距离调整屈伸，再用手臂逆向运动学修正残余穿插。手指有转速限制，松开时逐渐放松。接触使用局部投影，极端体型或姿势下仍可能出现间隙或穿插。
 
 ### 动作与镜头
+
+**行走**　打开 `dist/human-puppet-walk.html` 或选择 VIEW 06 和「原地行走」。切到 0.5×，拖动背景从侧面观察脚跟着地、重心移到前脚掌、脚趾弯曲蹬离。正面可以看到骨盆与肩带反向转动，肘、腕和手指稍后跟上。步态在制作动作时按两段腿骨和脚底网格求解，播放时原地循环，地面保持水平。
 
 打开 `dist/human-puppet-sway.html`，或在本地地址后加 `?view=7&motion=Sway`。按 **F** 隐藏界面。16 秒循环中，角色前倾、移重和转肩，镜头正面俯拍，随动作推近和拉远，末段放慢。竖屏 9∶16 最接近预设构图。
 
@@ -75,7 +77,7 @@ npm run dev
 | 切换跟拍 | 选「前倾摆动」或 VIEW 08 开启跟拍。选 VIEW 06 或 07 保持当前动作并恢复自由镜头 |
 | 调整遮挡 | 右上角「头部动态马赛克」控制开关、轮廓外扩和横向格数。遮罩在网页渲染时逐帧采样，净屏时也会保留。单独打开 GLB 时不包含遮罩 |
 
-内置角色有 29 根骨骼和 5 个循环动作。皮肤、衣料与包边各自使用独立的 PBR 材质，接缝共享蒙皮权重。衣物与身体连在同一表面。四根局部骨骼根据躯干和骨盆的加速度计算回弹。GLB 内保存默认回弹轨道，网页加载后用实时求解替换。自定义模型可播放自带动作，体型、跟拍和遮罩需要对应的骨骼标记。
+内置角色有 59 根骨骼和 5 个循环动作。皮肤、衣料与包边各自使用独立的 PBR 材质，接缝共享蒙皮权重。衣物与身体连在同一表面。四根局部骨骼根据躯干和骨盆的加速度计算回弹。GLB 内保存默认回弹轨道，网页加载后用实时求解替换。自定义模型可播放自带动作，体型、跟拍和遮罩需要对应的骨骼标记。
 
 ### 织纹和破洞特写
 
@@ -335,9 +337,11 @@ The default model retains the bob and facial texture. Two rings of triangles bri
 
 Open `dist/human-puppet-contact.html` or select **Contact** in the motion menu. Drag the timeline to freeze the 6.4-second loop. Inspect one-sided contact about a third of the way through and bilateral compression near the five-eighths mark. Orbit by dragging the background and press 继续 to resume.
 
-The solver samples the heel of the palm, knuckles and fingers. The two sides react separately and compress against each other. During Sway, contact along the inner upper arm compresses the outer edge and eases off as the arm moves away. Skin, fabric and trim share eight local morph targets. The browser retargets wrists and elbows for the current body shape. Standalone GLB players use the baked default pose sequence. Grouped fingers and approximate contact can leave small gaps or intersections at extreme poses.
+The solver samples the heel of the palm, knuckles and fingers. The two sides react separately and compress against each other. During Sway, contact along the inner upper arm compresses the outer edge and eases off as the arm moves away. Skin, fabric and trim share eight local morph targets. The browser retargets wrists and elbows for the current body shape. Standalone GLB players use the baked default pose sequence. Each digit has three independently skinned joints. The thumb has its own opposition track. The browser adjusts flexion per finger using the projected garment surface, limits rotation speed and corrects residual overlap with arm IK. Extreme proportions or poses can still leave gaps or intersections.
 
 ### Motion and camera
+
+**Walking**　Open `dist/human-puppet-walk.html` or select VIEW 06 and Walk. At 0.5× speed, orbit to the side to watch heel strike, weight transfer and toe-off. From the front, watch the pelvis and shoulders counter-rotate as the elbows, wrists and fingers follow. The baked gait uses two-link leg IK and the sole mesh for an in-place loop on level ground.
 
 Open `dist/human-puppet-sway.html` or append `?view=7&motion=Sway` to the local URL. Press **F** for a clean view. The 16-second loop follows a forward lean, weight shifts and shoulder turns from a high front angle. The camera pushes in and pulls back before the movement slows. Use a 9∶16 portrait window for the intended framing.
 
@@ -357,7 +361,7 @@ At 0.25× speed, watch the pressure change sides near 2, 7 and 12 seconds. As on
 | Switch cameras | Sway or VIEW 08 starts the follow shot. VIEW 06 and 07 restore manual control while keeping the current clip. |
 | Adjust head masking | Open 头部动态马赛克 in the inspector to adjust coverage and grid width. The browser samples a moving screen-space mosaic even in clean view. A standalone GLB viewer will show the unmasked model. |
 
-The character uses 29 joints and five looping clips. Skin, fabric and piping have separate PBR materials and matching weights along shared seams. The garment forms part of the body surface. Four secondary joints respond to chest and pelvis acceleration. The browser replaces their baked GLB tracks with live simulation. Uploaded models can play their own clips. Shape controls, the follow camera and the mask depend on the bundled rig metadata.
+The character uses 59 joints and five looping clips. Skin, fabric and piping have separate PBR materials and matching weights along shared seams. The garment forms part of the body surface. Four secondary joints respond to chest and pelvis acceleration. The browser replaces their baked GLB tracks with live simulation. Uploaded models can play their own clips. Shape controls, the follow camera and the mask depend on the bundled rig metadata.
 
 ### Knit and tear detail
 

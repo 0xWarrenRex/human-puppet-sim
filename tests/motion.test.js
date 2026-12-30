@@ -326,7 +326,7 @@ test('shape changes preserve each proxy volume during two-sided contact', () => 
   m.dispose();
 });
 
-test('inner surfaces close in Sway, remain independently weighted and reopen', async () => {
+async function skinnedCharacter(clip) {
   // Load the real sparse morph targets and skin matrices without browser image decoders.
   const { GLTFLoader } = await import('three/addons/loaders/GLTFLoader.js');
   const json = structuredClone(asset);
@@ -339,7 +339,12 @@ test('inner surfaces close in Sway, remain independently weighted and reopen', a
   data.set(new TextEncoder().encode(JSON.stringify(json)), 20);
   const { scene, animations } = await new GLTFLoader().parseAsync(data.buffer, '');
   scene.animations = animations;
-  const player = new MotionPlayer(scene, 'Sway');
+  return new MotionPlayer(scene, clip);
+}
+
+test('inner surfaces close in Sway, remain independently weighted and reopen', async () => {
+  const player = await skinnedCharacter('Sway');
+  const scene = player.root;
   const contact = player.contact;
   const p = new Vector3();
   const probes = [];
@@ -439,4 +444,93 @@ test('pressure response lags on approach, rebounds on release and resets without
   assert.equal(response.step(1/60, 0, settings), 0);
   assert.equal(response.step(1/60, 1, { ...settings, strength: 0 }), 1);
   assert.equal(response.step(1/60, 0, { ...settings, softness: 0 }), 0);
+});
+
+test('each of ten separately skinned digits flexes through a chain of three joints', async () => {
+  const m = await skinnedCharacter('Walk');
+  const { skinIndex, skinWeight } = m.root.getObjectByName('Body_Skin').geometry.attributes;
+  const used = new Set();
+  for (let i = 0; i < skinIndex.count; i++) {
+    if (skinWeight.getX(i) > 0.5) used.add(skinIndex.getX(i));
+  }
+  const skeleton = m.root.getObjectByName('Body_Skin').skeleton;
+  const start = new Map();
+  for (const hand of m.contact.hands) {
+    assert.equal(hand.fingerContact.digits.length, 5);
+    for (const { bones } of hand.fingerContact.digits) {
+      assert.equal(bones.length, 3);
+      for (const [i, bone] of bones.entries()) {
+        assert.ok(bone.parent === (i ? bones[i-1] : hand.wrist));
+        assert.ok(used.has(skeleton.bones.indexOf(bone)), bone.name);
+        start.set(bone, bone.quaternion.clone());
+      }
+    }
+  }
+  assert.equal(start.size, 30);
+  for (let i = 0; i < 28; i++) m.update(0.01);
+  for (const [joint, q] of start) assert.ok(q.angleTo(joint.quaternion) > 0.0001, joint.name);
+  m.dispose();
+});
+
+test('walking alternates planted feet, toe roll and opposing arm swing', async () => {
+  const m = await skinnedCharacter('Walk');
+  const skin = m.root.getObjectByName('Body_Skin');
+  const pos = skin.geometry.attributes.position;
+  const feet = [[], []], p = new Vector3();
+  for (let i = 0; i < pos.count; i++) {
+    if (pos.getY(i) < 0.063) feet[Number(pos.getX(i) < 0)].push(i);
+  }
+  const joint = name => m.root.getObjectByName(name);
+  const toe = joint('Toe_L'), neutral = toe.quaternion.clone();
+  let roll = 0;
+  for (let frame = 0; frame < 112; frame++) {
+    const heights = feet.map(ids => {
+      let min = Infinity;
+      for (const id of ids) min = Math.min(min, skin.getVertexPosition(id, p).applyMatrix4(skin.matrixWorld).y);
+      return min;
+    });
+    assert.ok(Math.abs(Math.min(...heights)) < 0.0003, 'unplanted stance');
+    if (frame === 28 || frame === 84) assert.ok(heights[Number(frame === 28)] > 0.02);
+    if (frame === 0 || frame === 56) {
+      const lead = name => joint(name + '_L').matrixWorld.elements[14] - joint(name + '_R').matrixWorld.elements[14];
+      assert.ok(lead('Foot') * lead('Hand') < 0);
+    }
+    roll = Math.max(roll, neutral.angleTo(toe.quaternion));
+    m.update(0.01);
+  }
+  assert.ok(roll > 0.3);
+  m.dispose();
+});
+
+test('finger fitting follows pressure, respects limb length and releases without a pose jump', async () => {
+  const m = await skinnedCharacter('Contact');
+  const hands = m.contact.hands;
+  const joints = hands.flatMap(h => h.fingerContact.digits.flatMap(d => d.bones));
+  const lengths = joints.map(b => b.position.length());
+  const previous = joints.map(b => b.quaternion.clone());
+  for (let frame = 1; frame <= 384; frame++) {
+    m.update(1/60);
+    joints.forEach((b, i) => {
+      assert.ok(previous[i].angleTo(b.quaternion) < 0.05, b.name);
+      previous[i].copy(b.quaternion);
+      assert.equal(b.position.length(), lengths[i]);
+    });
+    if (frame === 240) {
+      for (const [side, hand] of hands.entries()) {
+        const bends = hand.fingerContact.digits.map(d => d.angle);
+        assert.ok(Math.max(...bends) - Math.min(...bends) > 0.05);
+        assert.ok(Math.abs(m.contact.surface.clearance(side, m.contact.inverse)) < 0.001);
+      }
+    }
+  }
+  for (const h of hands) assert.ok(h.fingerContact.digits.every(d => d.angle === 0));
+  for (const size of [0.65, 1, 1.45]) {
+    m.settings.chest.size = size;
+    m.seekContact(0.625);
+    const pose = joints.map(b => b.quaternion.toArray());
+    m.refreshShape();
+    m.refreshShape();
+    assert.deepEqual(joints.map(b => b.quaternion.toArray()), pose);
+  }
+  m.dispose();
 });

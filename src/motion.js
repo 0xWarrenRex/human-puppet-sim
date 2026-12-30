@@ -54,7 +54,7 @@ export class MotionPlayer {
     const elapsed = Math.min(dt, 0.1) * this.rate;
     const count = this.springs.length ? Math.max(1, Math.ceil(elapsed * 90)) : 1;
     for (let n = 0; n < count; n++) this.advance(elapsed / count);
-    this.contact?.fitSurface();
+    this.contact?.fitSurface(elapsed);
   }
 
   advance(dt) {

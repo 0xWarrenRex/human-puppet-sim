@@ -1,3 +1,4 @@
+import { FingerContact } from './fingerContact.js';
 import { Compliance } from './compliance.js';
 import { UpperArmContact } from './upperArmContact.js';
 import { PalmSurface } from './palmSurface.js';
@@ -47,6 +48,7 @@ export class ChestContact {
     this.armWeights = [0, 0];
     this.weights = [0, 0, 0];
     this.hands = hands.map(([wrist, fingers], i) => ({ wrist, fingers,
+      fingerContact: new FingerContact(wrist, i ? -1 : 1),
       upper: new UpperArmContact(),
       reach: new ArmReach(wrist, i ? -1 : 1),
       heel: new Vector3(), knuckle: new Vector3(), tip: new Vector3() }));
@@ -55,20 +57,40 @@ export class ChestContact {
     this.overlap = 0;
   }
 
-  fitSurface() {
-    if (!this.surface || !this.reachWeight) return;
+  fitSurface(dt = 0) {
+    if (!this.surface) return;
     for (const [i, hand] of this.hands.entries()) {
-      const { depth } = this.lobes[i];
-      const blend = MathUtils.smoothstep(depth, 0, 0.004);
-      if (!blend) continue;
-      const shift = this.surface.clearance(i, this.inverse) * blend * this.reachWeight;
+      const { depth, compression } = this.lobes[i];
+      if (!this.reachWeight || hand.heel.y < -0.13) {
+        hand.fingerContact.release();
+        continue;
+      }
+      // A finger can reach the fabric before the palm proxy touches it.
+      // Push out immediately but ease into the conforming pose with pressure.
+      const clearance = this.surface.clearance(i, this.inverse);
+      const blend = MathUtils.smoothstep(Math.max(depth, compression), 0, 0.014);
+      const shift = clearance * this.reachWeight * (clearance > 0 ? 1 : blend);
+      hand.fingerContact.fit(this.surface, shift, blend * this.reachWeight, dt);
+      if (!blend && !shift) continue;
       hand.reach.restore();
       hand.reach.fit(this.parent, hand.amount, shift);
+      // Reuse the same cloth projection after curling the fingers. Correct
+      // any new overlap with one arm IK pass, preserving all joint lengths.
+      if (blend && hand.fingerContact.digits.length) {
+        const residual = this.surface.clearance(i, this.inverse, true);
+        if (residual > 0) {
+          hand.reach.restore();
+          hand.reach.fit(this.parent, hand.amount, shift + residual * this.reachWeight);
+        }
+      }
     }
   }
 
   restoreArms() {
-    for (const h of this.hands) h.reach.restore();
+    for (const h of this.hands) {
+      h.fingerContact.restore();
+      h.reach.restore();
+    }
   }
 
   // Two independently bound inner surfaces share a moving contact plane.
@@ -128,7 +150,8 @@ export class ChestContact {
       }
       h.heel.setFromMatrixPosition(h.wrist.matrixWorld).applyMatrix4(this.inverse);
       h.knuckle.setFromMatrixPosition(h.fingers.matrixWorld).applyMatrix4(this.inverse);
-      h.tip.set(0, 0.049, 0).applyMatrix4(h.fingers.matrixWorld).applyMatrix4(this.inverse);
+      if (h.fingerContact.digits.length) h.fingerContact.sample(this.inverse);
+      else h.tip.set(0, 0.049, 0).applyMatrix4(h.fingers.matrixWorld).applyMatrix4(this.inverse);
       h.heel.lerp(h.knuckle, 0.52);
     }
     // Gravity projects forward as the torso leans. Normalize the world
@@ -153,7 +176,9 @@ export class ChestContact {
       for (const h of this.hands) {
         this.sample(l, h.heel, 0.024);
         this.sample(l, h.knuckle, 0.021);
-        this.sample(l, h.tip, 0.016);
+        if (h.fingerContact.digits.length) {
+          for (const { point } of h.fingerContact.digits) this.sample(l, point, 0.009);
+        } else this.sample(l, h.tip, 0.016);
       }
       const hand = this.hands[i];
       this.armWeights[i] = hand.upper.solve(hand.reach, l, this.inverse, this.parent, dt, settings.support, softness);

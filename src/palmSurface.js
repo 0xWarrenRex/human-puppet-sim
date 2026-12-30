@@ -11,31 +11,43 @@ const frontZ = Math.sqrt(1 - sideX * sideX);
 export class PalmSurface {
   constructor(meshes) {
     this.parts = [];
+    this.gaps = new Map();
     this.grid = new Float32Array(N*N);
     this.frame = new Matrix4();
     this.point = new Vector3();
     for (const mesh of meshes) {
       if (!mesh.isSkinnedMesh) continue;
       const p = mesh.geometry.attributes.position;
+      const fingers = new Map();
+      const { skinIndex } = mesh.geometry.attributes;
+      const pads = mesh.skeleton.bones.map(bone => bone.userData.fingerPad ? bone
+        : bone.children.find(child => child.userData.fingerPad));
       const hands = [[], []], torso = [[], []];
       for (let i = 0; i < p.count; i++) {
         const x = p.getX(i), side = x > 0 ? 0 : 1;
-        if (Math.abs(x) > 0.59) hands[side].push(i);
+        if (Math.abs(x) > 0.59) {
+          hands[side].push(i);
+          // The asset stores the strongest skin influence first.
+          const pad = pads[skinIndex.getX(i)];
+          if (pad) fingers.set(i, pad);
+        }
         if (Math.abs(x) < 0.15 && p.getY(i) > 1.13 && p.getY(i) < 1.34 && p.getZ(i) > 0.01) {
           torso[side].push(i);
         }
       }
-      this.parts.push({ mesh, hands, torso });
+      this.parts.push({ mesh, hands, torso, fingers });
     }
   }
 
-  clearance(index, inverse) {
+  clearance(index, inverse, reuseGrid = false) {
     const grid = this.grid, p = this.point;
     const sign = index === 0 ? 1 : -1;
-    grid.fill(-Infinity);
+    this.gaps.clear();
+    if (!reuseGrid) grid.fill(-Infinity);
     let excess = -Infinity;
     // First project the outer surface, then find the closest palmar point.
     for (const hand of [false, true]) {
+      if (reuseGrid && !hand) continue;
       for (const part of this.parts) {
         const mesh = part.mesh;
         this.frame.multiplyMatrices(inverse, mesh.matrixWorld);
@@ -48,12 +60,16 @@ export class PalmSurface {
           const key = i + j*N, depth = sideX*x + frontZ*p.z;
           if (!hand) grid[key] = Math.max(grid[key], depth);
           else {
+            let local = -Infinity;
             for (let dy = -1; dy <= 1; dy++) {
               for (let dx = -1; dx <= 1; dx++) {
                 const gap = grid[key + dx + dy*N] - depth;
-                excess = Math.max(excess, gap - 0.003 * (dx*dx + dy*dy));
+                local = Math.max(local, gap - 0.003 * (dx*dx + dy*dy));
               }
             }
+            excess = Math.max(excess, local);
+            const finger = part.fingers.get(id);
+            if (finger) this.gaps.set(finger, Math.max(local, this.gaps.get(finger) ?? -Infinity));
           }
         }
       }
